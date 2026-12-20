@@ -52,7 +52,6 @@ At a high level:
 |---|---|
 | **Fast feedback** | GitHub Actions and GitLab CI validate code before deployment. |
 | **Application quality** | Ruff, Python byte-compilation, Pytest; GitLab additionally uses Black/isort and coverage. |
-| **Container assurance** | Docker image is built and scanned with Trivy before it is considered deliverable. |
 | **Manifest assurance** | Kustomize rendering + Kubeconform validation. |
 | **Infrastructure assurance** | Terraform `fmt`/`validate`; Pulumi Python byte-compile validation. |
 | **Production delivery** | Jenkins builds/pushes the release image and production is reconciled by Argo CD. |
@@ -115,7 +114,6 @@ The repository is structured so that each delivery responsibility has a visible 
 │   ├── prometheus/
 │   ├── grafana/
 │   ├── loki/
-│   └── trivy/
 │
 ├── run.sh
 └── .env.example
@@ -184,7 +182,7 @@ The lifecycle is intentionally separated into **validation**, **artifact creatio
                                   ▼
 ┌──────────────────────────────────────────────────────────────────────────┐
 │ 5. SECURITY                                                              │
-│ Gitleaks • Bandit • pip-audit • Trivy filesystem/image scanning          │
+│ Gitleaks • Bandit • pip-audit                                            │
 └─────────────────────────────────┬────────────────────────────────────────┘
                                   │
                                   ▼
@@ -273,7 +271,7 @@ Documentation-only changes are excluded through `paths-ignore`, which avoids spe
     │                     │
     │              ┌─────────────────┐
     └─────────────►│ docker-build    │
-                   │ Docker + Trivy  │
+                   │ Docker          │
                    └─────────────────┘
                           │
                    ┌──────┴──────────┐
@@ -409,24 +407,7 @@ app/requirements.txt
         │
         ▼
  devops-app:ci
-        │
-        ├──────────────► Trivy report (LOW → CRITICAL)
-        │
-        └──────────────► Trivy gate (HIGH + CRITICAL)
-                              │
-                     fixed vulnerability present?
-                           ┌──┴──┐
-                          yes   no
-                           │     │
-                         FAIL  PASS
 ```
-
-### Two Trivy passes are intentional
-
-1. **Report-only scan** — displays the full vulnerability picture.
-2. **Gate scan** — returns a non-zero exit code for `HIGH` or `CRITICAL` findings while `ignore-unfixed: true` avoids blocking on vulnerabilities without an available fix.
-
-This means the security scan is both **informational** and **enforcement-oriented**.
 
 ### Build cost control
 
@@ -436,8 +417,6 @@ Docker Buildx
    ├── cache-from: GitHub Actions cache
    └── cache-to:   GitHub Actions cache
 ```
-
-The app image, Trivy exporter image, and Trivy runner image are all validated without pushing them to a registry from GitHub Actions.
 
 ---
 
@@ -544,8 +523,7 @@ build
 | `validate` | env hygiene, ShellCheck, yamllint, Terraform, K8s manifests | structural correctness |
 | `lint` | Ruff, Black, isort, Hadolint | code/container style |
 | `test` | Pytest + coverage + disposable PostgreSQL 16 | behavioral verification |
-| `security` | pip-audit, Bandit, Gitleaks, Trivy filesystem | dependency/code/secret vulnerability discovery |
-| `build` | Docker-in-Docker build + Trivy image scan | container validation |
+| `build` | Docker-in-Docker build | container validation |
 
 ### Disposable database testing
 
@@ -665,10 +643,6 @@ The Jenkins pipeline uses the repository's `build_and_push_image.sh` script and 
 
 Unlike GitHub/GitLab CI, this is a **delivery path**, so the image is intended to be published to DockerHub and subsequently consumed by Kubernetes.
 
-### Security scan behavior
-
-The Jenkins image scan is currently configured as **report-only** (`exit-code 0`). That is different from the GitHub Actions Trivy gate.
-
 This distinction is worth remembering:
 
 ```text
@@ -716,7 +690,6 @@ Monitoring
    ├── Prometheus
    ├── Grafana
    ├── Loki / Promtail
-   └── Trivy
 ```
 
 The local overlay is designed for Minikube, Kind, K3s, MicroK8s, and similar local Kubernetes environments.
@@ -887,10 +860,7 @@ devops-app      monitoring         loki
      │              └────────────────── Prometheus/Grafana
      │
      └────────────────────────────── application stack
-                    │
-                    ▼
-                 trivy
-                 wave 4
+
 ```
 
 The template configures automated synchronization with:
@@ -1044,7 +1014,6 @@ Security is not one scan. It is layered across source, dependency, container, an
              ▼
 ┌────────────────────────┐
 │     Docker image       │
-│        Trivy           │
 └────────────┬───────────┘
              │
              ▼
@@ -1076,19 +1045,19 @@ The application Deployment itself also uses runtime hardening measures such as:
 The project treats delivery as incomplete without operational visibility.
 
 ```text
-                         Kubernetes runtime
-                                  │
-                 ┌────────────────┼────────────────┐
-                 │                │                │
-                 ▼                ▼                ▼
-              Metrics            Logs          Security data
-                 │                │                │
-                 ▼                ▼                ▼
-            Prometheus          Loki             Trivy
-                 │                │                │
-                 └────────────┬───┴────────────────┘
-                              ▼
-                           Grafana
+                Kubernetes runtime
+                         │
+                 ──────────────────
+                 │                │
+                 ▼                ▼
+              Metrics            Logs
+                 │                │
+                 ▼                ▼
+            Prometheus          Loki             
+                 │                │
+                 ──────────────────
+                        ▼
+                     Grafana
 ```
 
 ### Application observability hooks
@@ -1267,7 +1236,6 @@ Stop stale runs         Bound runner usage     No cloud state access
 ### GitHub Actions examples
 
 - pip cache keyed to `app/requirements.txt`
-- Buildx cache scopes for application and Trivy images
 - `paths-ignore` for documentation-only changes
 - `cancel-in-progress: true`
 - explicit job timeouts
@@ -1287,7 +1255,7 @@ Stop stale runs         Bound runner usage     No cloud state access
 
 A useful 60-second explanation of the implementation is:
 
-> **This project separates CI from production CD. GitHub Actions and GitLab CI provide automated validation—linting, tests, manifest validation, infrastructure validation, dependency and container security scanning. Jenkins is the operational CI/CD layer that can build and publish the application image and choose between direct local Kubernetes deployment and production GitOps. Production infrastructure is provisioned separately through Terraform for AWS or Pulumi for Azure. Argo CD then watches the Git repository as the production desired state, applies changes to Kubernetes, prunes drift, self-heals, retries failed syncs, and exposes deployment health. Kustomize supplies environment overlays, while Prometheus, Grafana, Loki, and Trivy complete the operational feedback loop.**
+> **This project separates CI from production CD. GitHub Actions and GitLab CI provide automated validation—linting, tests, manifest validation, infrastructure validation, dependency and container security scanning. Jenkins is the operational CI/CD layer that can build and publish the application image and choose between direct local Kubernetes deployment and production GitOps. Production infrastructure is provisioned separately through Terraform for AWS or Pulumi for Azure. Argo CD then watches the Git repository as the production desired state, applies changes to Kubernetes, prunes drift, self-heals, retries failed syncs, and exposes deployment health. Kustomize supplies environment overlays, while Prometheus, Grafana, and Loki complete the operational feedback loop.**
 
 ### What this demonstrates technically
 
@@ -1299,7 +1267,6 @@ A useful 60-second explanation of the implementation is:
 | Kubernetes | Kustomize, probes, HPA/KEDA, PDB, NetworkPolicy, Services/Ingress |
 | GitOps | Argo CD Applications, auto-sync, prune, self-heal, retry |
 | IaC | Terraform AWS + Pulumi Azure |
-| Security | Trivy, Gitleaks, Bandit, pip-audit, non-root runtime |
 | Observability | Prometheus, Grafana, Loki, application metrics |
 | Reliability | health/readiness probes, retry/backoff, diagnostics, drift correction |
 | Operational safety | job timeouts, concurrency cancellation, manual infra pipeline, destroy confirmation |
@@ -1314,10 +1281,6 @@ This section intentionally records **current repository behavior**, not idealize
 ### GitHub Actions is validation-only
 
 `.github/workflows/prod.yml` does not perform application deployment, cloud provisioning, or registry push. Its purpose is to prove that a change is safe to move forward.
-
-### Jenkins has different enforcement strength from GitHub CI
-
-The Jenkins image Trivy step is currently configured with `exit-code 0`, so it reports findings without making the stage fail. GitHub's second Trivy pass is the stronger security gate.
 
 ### GitLab CI contains advisory stages
 
@@ -1409,16 +1372,16 @@ EKS + RDS                  AKS + PostgreSQL
 	Operations side path
 ─────────────────────────────────────────────────────────────────────────────
 
-		Kubernetes workloads
-	       		│
-┌───────────────┼──────────────┐
-│               │              │
-▼               ▼              ▼
-Prometheus     Loki          Trivy
-│               │              │
-└───────────────┴──────────────┘
-			    ▼
-			Grafana
+Kubernetes workloads
+	   │
+─────────────────
+│               │
+▼               ▼
+Prometheus     Loki
+│               │
+─────────────────
+	   ▼
+	Grafana
 ```
 
 ---
@@ -1472,7 +1435,7 @@ For a code-level walkthrough, these are the first files to open:
 | `run.sh` | Human-facing orchestration across local/prod modes |
 | `app/Dockerfile` | Runtime image definition |
 | `app/tests/` | Application behavior tests |
-| `monitoring/` | Prometheus/Grafana/Loki/Trivy operational stack |
+| `monitoring/` | Prometheus/Grafana/Loki |
 
 ---
 

@@ -50,7 +50,6 @@ source "${PROJECT_ROOT}/platform/lib/logging.sh"
 : "${GRAFANA_MEMORY_LIMIT:=256Mi}"
 
 : "${APP_NAME:=devops-app}"
-: "${TRIVY_NAMESPACE:=monitoring}"
 : "${DEPLOY_TARGET:=local}"
 : "${APP_ENV:=local}"
 : "${NAMESPACE:=devops-app}"
@@ -62,7 +61,6 @@ export PROMETHEUS_NAMESPACE
 export PROMETHEUS_SCRAPE_INTERVAL
 export PROMETHEUS_SCRAPE_TIMEOUT
 export APP_NAME
-export TRIVY_NAMESPACE
 
 # YAML processing
 substitute_env_vars() {

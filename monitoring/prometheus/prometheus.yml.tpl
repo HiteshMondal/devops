@@ -173,7 +173,3 @@ scrape_configs:
         target_label: pod
       - source_labels: [__meta_kubernetes_pod_node_name]
         target_label: node
-
-  - job_name: 'trivy'
-    static_configs:
-      - targets: ['trivy-exporter.${TRIVY_NAMESPACE}.svc.cluster.local:8082']

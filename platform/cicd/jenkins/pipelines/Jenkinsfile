@@ -78,18 +78,6 @@ pipeline {
             }
         }
 
-        stage('Security Scan') {
-            steps {
-                sh '''
-                    set -Eeuo pipefail
-                    docker run --rm "aquasec/trivy:${TRIVY_VERSION:-0.57.1}" image \
-                        --exit-code 0 \
-                        --severity "${TRIVY_SEVERITY:-HIGH,CRITICAL}" \
-                        "${DOCKERHUB_USERNAME}/${APP_NAME:-devops-app}:${DOCKER_IMAGE_TAG:-latest}"
-                '''
-            }
-        }
-
         stage('Deploy (local — direct kubectl)') {
             when { expression { return !params.SKIP_DEPLOY && env.DEPLOY_TARGET == 'local' } }
             steps {

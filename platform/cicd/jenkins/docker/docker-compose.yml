@@ -63,8 +63,6 @@ services:
       APP_NAME: ${APP_NAME:-devops-app}
       NAMESPACE: ${NAMESPACE:-devops-app}
       DOCKER_IMAGE_TAG: ${DOCKER_IMAGE_TAG:-latest}
-      TRIVY_VERSION: ${TRIVY_VERSION:-0.57.1}
-      TRIVY_SEVERITY: ${TRIVY_SEVERITY:-HIGH,CRITICAL}
     ports:
       - "${JENKINS_HTTP_PORT:-8090}:8080"
       - "${JENKINS_AGENT_PORT:-50000}:50000"

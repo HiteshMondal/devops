@@ -1,7 +1,7 @@
 # Monitoring & Observability Architecture
 
 > **Implementation reference for this DevOps project**  
-> This document describes what is actually implemented in the repository: Kubernetes manifests, deployment scripts, Argo CD wiring, application metrics, log aggregation, dashboards, alert rules, and Trivy security telemetry. It is intentionally focused on the running project architecture rather than generic interview notes.
+> This document describes what is actually implemented in the repository: Kubernetes manifests, deployment scripts, Argo CD wiring, application metrics, log aggregation, dashboards, alert rules, and security telemetry. It is intentionally focused on the running project architecture rather than generic interview notes.
 
 ---
 
@@ -16,7 +16,6 @@ The implementation combines four operational concerns:
 | **Metrics** | Prometheus + kube-state-metrics + Kubernetes cAdvisor/kubelet + application `/metrics` | Quantify health, performance, capacity, and service behavior |
 | **Visualization** | Grafana | Unified dashboards for metrics and logs |
 | **Logs** | Promtail + Loki | Centralize and query Kubernetes/container logs |
-| **Security telemetry** | Trivy scanner + Trivy metrics exporter | Scan container images and expose vulnerability data to Prometheus/Grafana |
 
 The application itself is instrumented for:
 
@@ -89,7 +88,6 @@ The platform layer adds:
 │   │ • kube-state-metrics│              │                                    │
 │   │ • kubelet           │              │                                    │
 │   │ • cAdvisor          │              │                                    │
-│   │ • Trivy exporter    │              │                                    │
 │   │ • optional node exp │              │                                    │
 │   └──────────┬──────────┘              │                                    │
 │              │                         │                                    │
@@ -121,24 +119,7 @@ The platform layer adds:
 │   │ │ resource metrics    │                                                 │
 │   │ └─────────────────────┘                                                 │
 │   └─────────────────────────┘                                               │
-│                                                                             │
-│   ┌─────────────────────┐                                                   │
-│   │ Trivy Scanner       │                                                   │
-│   │ CronJob / Job       │                                                   │
-│   │                     │                                                   │
-│   │ Image scan          │                                                   │
-│   │        │            │                                                   │
-│   │        ▼            │                                                   │
-│   │   JSON report       │                                                   │
-│   └────────┬────────────┘                                                   │
-│            │                                                                │
-│            ▼                                                                │
-│   ┌─────────────────────┐                                                   │
-│   │ Trivy Metrics       │                                                   │
-│   │ Exporter :8082      │                                                   │
-│   └────────┬────────────┘                                                   │
-│            │                                                                │
-│            └──────────────────────► Prometheus                              │
+│                                  Prometheus                                 │
 │                                      │                                      │
 └──────────────────────────────────────┼──────────────────────────────────────┘
                                        │
@@ -178,10 +159,7 @@ Request / Workload
        ├──► Kubernetes state ──────────► kube-state-metrics ─► Prometheus
        │
        ├──► Node/container runtime ───► kubelet/cAdvisor ───► Prometheus
-       │
-       └──► Image security scan ───────► Trivy JSON ─► Exporter ─► Prometheus
-                                                        │
-                                                        └────► Grafana security dashboard
+
 ```
 
 ---
@@ -193,25 +171,22 @@ The repository deliberately separates **deployment orchestration** from **compon
 ```text
                         run.sh
                          │
-              ┌──────────┴────────────┐
-              │                       │
-           LOCAL                    PROD
-              │                       │
-       Direct Kubernetes           GitOps
-              │                       │
-       ┌──────┼──────┐           ┌────┴────┐
-       │      │      │           │         │
-      App  Monitoring Loki      Argo CD   Trivy
-       │      │      │           │         │
-       │      │      │           └─────────┘
-       │      │      │                 │
-       │      │      │                 ▼
-       │      │      │          Git-managed manifests
-       │      │      │                 │
-       └──────┴──────┴─────────────────┘
-                        │
-                        ▼
-                  Kubernetes cluster
+              ┌──────────┴───────┐
+              │                  │
+           LOCAL               PROD
+              │                  │
+       Direct Kubernetes       GitOps
+              │                  │
+       ┌──────┼──────┐           │
+       │      │      │           │
+      App  Monitoring Loki      Argo CD
+       │      │      │           │ 
+       │      │      │    Git-managed manifests
+       │      │      │           │
+       └──────┴──────┴───────────┘
+                    │
+                    ▼
+              Kubernetes cluster
 ```
 
 ### Local mode
@@ -222,7 +197,6 @@ The repository deliberately separates **deployment orchestration** from **compon
 ENABLE_KUBERNETES=true
 ENABLE_MONITORING=true
 ENABLE_LOKI=true
-ENABLE_TRIVY=true
 ENABLE_ARGO=false
 ```
 
@@ -233,7 +207,6 @@ run.sh
   ├── deploy_kubernetes.sh
   ├── deploy_monitoring.sh
   ├── deploy_loki.sh
-  └── trivy.sh
 ```
 
 ### Production mode
@@ -247,7 +220,6 @@ ENABLE_ARGO=true
 ENABLE_KUBERNETES=false
 ENABLE_MONITORING=false
 ENABLE_LOKI=false
-ENABLE_TRIVY=false
 ```
 
 The execution path becomes:
@@ -264,7 +236,6 @@ run.sh
         ├── Prometheus
         ├── Grafana
         ├── Loki
-        └── Trivy
 ```
 
 This means the **same monitoring implementation has two delivery modes**:
@@ -318,7 +289,6 @@ The service is exposed internally as `prometheus:9090` and as a NodePort for loc
 | kube-state-metrics | static target | Kubernetes resource/object state |
 | node-exporter | endpoint discovery | host-level OS metrics when the exporter is present |
 | devops-app | pod discovery | application HTTP metrics |
-| Trivy exporter | static target | vulnerability/security metrics |
 
 ---
 
@@ -676,31 +646,7 @@ The dashboard contains 18 panels covering:
 
 The dashboard deliberately uses non-empty Loki matchers and is designed around the project's Loki 3.0 configuration.
 
-## 9.2 Trivy Security Dashboard
-
-File:
-
-```text
-monitoring/dashboards/trivy-dashboard.json
-```
-
-It contains panels for:
-
-```text
-Images Scanned
-Critical Vulnerabilities
-High Vulnerabilities
-Total Vulnerabilities
-Last Scan Time
-Vulnerabilities by Severity
-Vulnerabilities by Image
-Vulnerabilities by Image + Package
-CVE details
-Vulnerability history
-Image scan history
-```
-
-## 9.3 Grafana provisioning model
+## 9.2 Grafana provisioning model
 
 The Grafana deployment uses a file-based dashboard provider:
 
@@ -724,8 +670,6 @@ The repository also contains a static ConfigMap for the Loki dashboard at:
 ```text
 monitoring/grafana/loki-dashboard-configmap.yaml
 ```
-
-The Trivy dashboard remains a repository dashboard artifact and the Trivy deployment script prints the Grafana import path/instructions.
 
 ---
 
@@ -889,177 +833,6 @@ Compactor
 
 ---
 
-# 12. Trivy: Security Scanning as Part of Observability
-
-Trivy is not a traditional monitoring system; in this project it is the **security telemetry layer** that converts vulnerability scans into metrics visible alongside infrastructure and application metrics.
-
-Implementation:
-
-```text
-monitoring/trivy/
-├── trivy.sh
-├── trivy-scan.yaml
-├── deployment.yaml
-├── trivy-exporter.py
-├── Dockerfile
-└── trivy-runner/
-    ├── Dockerfile
-    └── scan.sh
-```
-
-## 12.1 Trivy architecture
-
-```text
-     Kubernetes cluster
-            │
-            ▼
-   ┌──────────────────┐
-   │   Trivy CronJob  │
-   │ scheduled scans  │
-   └────────┬─────────┘
-            │
-            ▼
-   trivy-runner image
-            │
-            ├── list pods
-            ├── collect unique image refs
-            ├── update/download DB
-            ├── scan images
-            └── write JSON
-            │
-            ▼
-    trivy-reports-pvc
-            │
-            ▼
-┌────────────────────────┐
-│ trivy-exporter :8082  │
-│ reads JSON reports     │
-└───────────┬────────────┘
-            │ /metrics
-            ▼
-       Prometheus
-            │
-            ▼
-         Grafana
-```
-
-## 12.2 Scheduled scans
-
-The CronJob uses:
-
-```text
-schedule: 0 16-22 * * *
-timeZone: Asia/Kolkata
-concurrencyPolicy: Forbid
-```
-
-That means the scan is scheduled at the top of each hour from **16:00 through 22:00 IST**, with overlapping runs prevented.
-
-The scan is configured for:
-
-```text
-HIGH,CRITICAL
-```
-
-severity in the runtime runner.
-
-## 12.3 Initial scan
-
-There is also a separate `trivy-initial-scan` Job so that a new deployment can populate reports immediately instead of waiting for the first scheduled CronJob.
-
-Lifecycle:
-
-```text
-Deploy Trivy
-    │
-    ▼
-Create/verify PVCs
-    │
-    ▼
-Create initial Job
-    │
-    ▼
-Scan application image
-    │
-    ▼
-Write JSON report
-    │
-    ▼
-Exporter reads report
-    │
-    ▼
-Prometheus sees metrics
-```
-
-The deployment script waits for the initial job and then restarts the exporter so the new report is reflected quickly.
-
-## 12.4 Persistent cache
-
-The runner uses a dedicated cache PVC and can seed the Trivy database from an image-baked seed.
-
-The intent is to avoid repeatedly paying the full vulnerability-database download cost after a fresh/recreated PVC.
-
----
-
-# 13. Trivy Metrics Exporter
-
-The custom exporter is a small Python HTTP server exposing Prometheus metrics on port `8082`.
-
-It reads JSON reports from:
-
-```text
-/reports
-```
-
-and updates metrics atomically.
-
-Primary metrics:
-
-```text
-trivy_image_vulnerabilities
-trivy_last_scan_timestamp
-trivy_vulnerability_info
-trivy_images_scanned_total
-```
-
-### Metric transformation
-
-```text
-Trivy JSON
-   │
-   ▼
-parse report
-   │
-   ├── image
-   ├── scan timestamp
-   ├── vulnerability ID
-   ├── package
-   ├── severity
-   ├── installed version
-   └── fixed version
-   │
-   ▼
-Prometheus Gauge families
-   │
-   ▼
-/metrics
-   │
-   ▼
-Prometheus
-```
-
-The exporter also handles operational edge cases:
-
-- empty reports
-- partially written files
-- invalid JSON
-- permission problems
-- missing report directory
-
-This prevents one bad report from crashing the exporter process.
-
----
-
 # 14. Monitoring Lifecycle
 
 A useful way to understand the entire stack is to view it as a lifecycle rather than a collection of files.
@@ -1075,7 +848,6 @@ A useful way to understand the entire stack is to view it as a lifecycle rather 
    ├── Prometheus configured
    ├── Grafana datasources loaded
    ├── Loki + Promtail started
-   └── Trivy scanner + exporter started
    │
    ▼
 2. DISCOVER
@@ -1083,14 +855,12 @@ A useful way to understand the entire stack is to view it as a lifecycle rather 
    ├── Kubernetes service/pod discovery
    ├── application annotations
    ├── node discovery
-   └── Trivy exporter target
    │
    ▼
 3. COLLECT
    │
    ├── Prometheus scrapes metrics
    ├── Promtail tails logs
-   └── Trivy generates scan reports
    │
    ▼
 4. STORE
@@ -1098,7 +868,6 @@ A useful way to understand the entire stack is to view it as a lifecycle rather 
    ├── Prometheus TSDB → persistent volume
    ├── Loki data → persistent volume in production
    ├── Grafana state → persistent volume
-   └── Trivy reports/cache → PVCs
    │
    ▼
 5. ANALYZE
@@ -1125,7 +894,6 @@ A useful way to understand the entire stack is to view it as a lifecycle rather 
    ├── inspect dashboard
    ├── query logs
    ├── inspect Prometheus targets
-   ├── inspect Trivy reports
    └── use deployment diagnostics
    │
    ▼
@@ -1151,7 +919,6 @@ The production monitoring components are represented as separate Argo applicatio
 | `${APP_NAME}-monitoring` | `monitoring/prometheus` | 2 | Prometheus + Kubernetes metrics manifests |
 | `${APP_NAME}-grafana` | `monitoring/grafana` | 2 | Grafana and its datasource/dashboard provisioning manifests |
 | `${APP_NAME}-loki` | `monitoring/loki/overlays/prod` | 3 | Loki + Promtail |
-| `${APP_NAME}-trivy` | `monitoring/trivy` | 4 | Trivy scanner + exporter |
 | `${APP_NAME}-${DEPLOY_TARGET}` | app overlay | 1 | Application |
 
 The synchronization model is:
@@ -1169,7 +936,7 @@ Application resources reconciled
 Kubernetes state converges on Git
    │
    ▼
-Prometheus / Grafana / Loki / Trivy become operational
+Prometheus / Grafana / Loki become operational
 ```
 
 Each application uses automated sync with:
@@ -1201,7 +968,7 @@ run.sh
   ├─────────────── local ───────────────┐
   │                                     │
   ▼                                     ▼
-deploy_monitoring.sh              deploy_loki.sh / trivy.sh
+deploy_monitoring.sh              deploy_loki.sh
   │                                     │
   ▼                                     │
  envsubst / runtime defaults            │
@@ -1246,15 +1013,6 @@ LOKI_STORAGE_SIZE
 LOKI_SERVICE_TYPE
 LOKI_* resource settings
 
-TRIVY_ENABLED
-TRIVY_METRICS_ENABLED
-TRIVY_BUILD_IMAGES
-TRIVY_SCAN_SCHEDULE
-TRIVY_SEVERITY
-TRIVY_VERSION
-TRIVY_IMAGE_TAG
-SCAN_INTERVAL
-TRIVY_EXPORTER_PORT
 ```
 
 ---
@@ -1275,16 +1033,6 @@ TRIVY_EXPORTER_PORT
         │
         └── time-series history
 
-                     Trivy Storage
-                          │
-              ┌───────────┴───────────┐
-              ▼                       ▼
-        cache PVC 2Gi           reports PVC 1Gi
-              │                       │
-        Trivy DB cache          JSON scan reports
-                                      │
-                                      ▼
-                               Trivy exporter
 ```
 
 Local Loki intentionally swaps the PVC-backed storage for `emptyDir`.
@@ -1326,29 +1074,6 @@ liveness  → /ready
 readiness → /ready
 ```
 
-## Trivy exporter
-
-```text
-liveness  → /-/healthy
-readiness → /-/ready
-```
-
-This provides a common operational pattern:
-
-```text
-Container starts
-      │
-      ▼
-startup/readiness checks
-      │
-      ▼
-Kubernetes decides whether traffic/service use is allowed
-      │
-      ▼
-liveness continues to detect unhealthy processes
-```
-
----
 
 # 19. Debugging Workflow
 
@@ -1397,20 +1122,6 @@ kubectl logs -n loki -l app=promtail
 
 The deployment script also verifies Loki's `/ready` endpoint through a temporary port-forward.
 
-## Trivy
-
-```bash
-kubectl get pods -n trivy
-kubectl logs -n trivy job/trivy-initial-scan
-kubectl logs -n trivy deploy/trivy-exporter
-kubectl port-forward -n trivy svc/trivy-exporter 8082:8082
-curl http://localhost:8082/metrics | grep trivy
-```
-
-The deployment script additionally waits for the exporter to report a non-zero scanned-image count before declaring that the dashboard has live data.
-
----
-
 # 20. Failure Diagnosis: What Each Tool Can Tell You
 
 | Symptom | Start with | Why |
@@ -1423,8 +1134,6 @@ The deployment script additionally waits for the exporter to report a non-zero s
 | Replica shortage | kube-state-metrics | desired vs available replica metrics |
 | Logs missing | Promtail + Loki | validates collection path and ingestion |
 | Wrong/empty Loki queries | Promtail labels + Loki | label mapping determines queryability |
-| Vulnerabilities not visible | Trivy runner + exporter | report generation and exporter parsing are separate stages |
-| Trivy dashboard empty | exporter `/metrics` + Prometheus target | verifies whether report-to-metric pipeline is live |
 | Monitoring component not deployed in prod | Argo CD Application | Git is the desired state in production |
 
 ---
@@ -1441,7 +1150,6 @@ GitHub Actions
       │
       ├── Python tests/lint
       ├── Docker build
-      ├── Trivy image gate
       └── Kubernetes manifest validation
       │
       ▼
@@ -1511,24 +1219,11 @@ monitoring/
 │   └── loki-dashboard-configmap.yaml
 │
 ├── loki/
-│   ├── deploy_loki.sh
-│   ├── base/
-│   └── overlays/
-│       ├── local/
-│       └── prod/
-│
-├── trivy/
-│   ├── trivy.sh
-│   ├── trivy-scan.yaml
-│   ├── deployment.yaml
-│   ├── trivy-exporter.py
-│   └── trivy-runner/
-│       ├── Dockerfile
-│       └── scan.sh
-│
-└── dashboards/
-    ├── devops-loki-dashboard.json
-    └── trivy-dashboard.json
+    ├── deploy_loki.sh
+    ├── base/
+    └── overlays/
+        ├── local/
+        └── prod/
 
 app/src/
 ├── metrics.py
@@ -1561,10 +1256,6 @@ This section is intentionally explicit so documentation does not overstate what 
 - Promtail DaemonSet collection
 - persistent Prometheus/Grafana storage
 - production persistent Loki storage + retention
-- scheduled Trivy scanning
-- initial Trivy scan job
-- Trivy JSON report persistence
-- custom Trivy Prometheus exporter
 - Prometheus security metrics and Grafana security dashboard
 - Prometheus alert rule evaluation
 - production GitOps management through Argo CD
@@ -1595,7 +1286,7 @@ This is a **configuration relationship to verify**, not an assumption that the r
 
 A concise way to describe the monitoring implementation is:
 
-> **“I implemented monitoring as a Kubernetes-native observability layer. Prometheus collects infrastructure, Kubernetes-state, container, application, and Trivy security metrics. The FastAPI application exposes request counters and latency histograms at `/metrics`, while Kubernetes annotations let Prometheus discover the pods automatically. Grafana provides the visualization layer using both Prometheus and Loki datasources. For logs, Promtail runs as a DaemonSet on the nodes, normalizes Kubernetes metadata, controls label cardinality, and ships container logs to Loki. For security, Trivy runs scheduled image scans, persists JSON reports, and a custom exporter converts those reports into Prometheus metrics for a Grafana security dashboard. Locally the stack is deployed directly with `run.sh`; in production the same components are reconciled through separate Argo CD Applications and Git-managed manifests.”**
+> **“I implemented monitoring as a Kubernetes-native observability layer. Prometheus collects infrastructure, Kubernetes-state, container, application, and security metrics. The FastAPI application exposes request counters and latency histograms at `/metrics`, while Kubernetes annotations let Prometheus discover the pods automatically. Grafana provides the visualization layer using both Prometheus and Loki datasources. For logs, Promtail runs as a DaemonSet on the nodes, normalizes Kubernetes metadata, controls label cardinality, and ships container logs to Loki. Locally the stack is deployed directly with `run.sh`; in production the same components are reconciled through separate Argo CD Applications and Git-managed manifests.”**
 
 ### What this demonstrates technically
 
@@ -1607,8 +1298,6 @@ Prometheus
 Grafana
    +
 Loki / Promtail
-   +
-Trivy
    +
 FastAPI instrumentation
    +
@@ -1626,49 +1315,49 @@ That combination shows an end-to-end understanding of **collection, storage, que
 # 25. One-Page Mental Model
 
 ```text
-            ┌───────────────────────┐
-            │      APPLICATION      │
-            │ FastAPI + PostgreSQL  │
-            └───────────┬───────────┘
-                        │
-        ┌───────────────┼────────────────┐
-        │               │                │
-        ▼               ▼                ▼
-   /metrics         stdout/logs     container image
-        │               │                │
-        ▼               ▼                ▼
-  PROMETHEUS       PROMTAIL            TRIVY
-        │               │                │
-        ▼               ▼                ▼
- time-series DB        LOKI         JSON reports
-        │               │                │
-        ├───────────────┴──────────┐     │
-        │                          │     │
-        ▼                          ▼     ▼
-    PromQL                      LogQL   exporter
-        │                          │     │
-        └──────────────┬───────────┴─────┘
-                       ▼
-                    GRAFANA
-                       │
-        ┌──────────────┼───────────────┐
-        ▼              ▼               ▼
-     Metrics          Logs        Vulnerabilities
-        │              │               │
-        └──────────────┼───────────────┘
-                       ▼
-                ENGINEER / OPERATOR
-                       │
-                       ▼
-               Diagnose → Remediate
-                       │
-                       ▼
-              Git change / redeploy
-                       │
-                       ▼
-                   Argo CD
-                       │
-                       └────► Kubernetes
+    ┌───────────────────────┐
+    │      APPLICATION      │
+    │ FastAPI + PostgreSQL  │
+    └───────────┬───────────┘
+                │
+        ─────────────────
+        │               │
+        ▼               ▼
+   /metrics         stdout/logs
+        │               │
+        ▼               ▼
+  PROMETHEUS       PROMTAIL
+        │               │
+        ▼               ▼
+ time-series DB        LOKI
+        │               │
+    ────────────────────────────
+    │                          │
+    ▼                          ▼
+PromQL                      LogQL
+    │                          │ 
+    ───────────────┬────────────
+                   ▼
+                GRAFANA
+                   │
+    ┌──────────────┼───────────────┐
+    ▼              ▼               ▼
+ Metrics          Logs        Vulnerabilities
+    │              │               │
+    └──────────────┼───────────────┘
+                   ▼
+            ENGINEER / OPERATOR
+                   │
+                   ▼
+           Diagnose → Remediate
+                   │
+                   ▼
+          Git change / redeploy
+                   │
+                   ▼
+               Argo CD
+                   │
+                   └────► Kubernetes
 ```
 
 ---

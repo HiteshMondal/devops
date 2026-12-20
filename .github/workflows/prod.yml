@@ -204,39 +204,6 @@ jobs:
           cache-from: type=gha,scope=app
           cache-to: type=gha,mode=max,scope=app
 
-      - name: Scan app image (report only)
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: ${{ needs.load-env.outputs.app_name }}:ci
-          format: table
-          exit-code: "0"
-          severity: LOW,MEDIUM,HIGH,CRITICAL
-
-      - name: Gate on CRITICAL/HIGH vulnerabilities
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: ${{ needs.load-env.outputs.app_name }}:ci
-          format: table
-          exit-code: "1"
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-
-      - name: Build Trivy exporter image (validate only)
-        uses: docker/build-push-action@v6
-        with:
-          context: ./monitoring/trivy
-          push: false
-          cache-from: type=gha,scope=trivy-exporter
-          cache-to: type=gha,mode=max,scope=trivy-exporter
-
-      - name: Build Trivy runner image (validate only)
-        uses: docker/build-push-action@v6
-        with:
-          context: ./monitoring/trivy/trivy-runner
-          push: false
-          cache-from: type=gha,scope=trivy-runner
-          cache-to: type=gha,mode=max,scope=trivy-runner
-
   # Kubernetes manifests: fully offline, no live cluster needed
   kubernetes-validate:
     name: Validate Kubernetes Manifests
@@ -279,24 +246,6 @@ jobs:
               cat "/tmp/rendered/${slug}.err"
               rm -f "/tmp/rendered/${slug}.yaml"
             fi
-          done
-
-      - name: Render standalone manifests
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/rendered
-
-          for dir in monitoring/prometheus monitoring/grafana monitoring/loki monitoring/trivy platform/deployment/kubernetes/base; do
-            [[ -d "$dir" ]] || continue
-
-            find "$dir" -maxdepth 1 -type f \
-              \( -name "*.yaml" -o -name "*.yml" \) \
-              ! -name "kustomization.yaml" \
-              ! -name "alerts.yaml" |
-            while read -r f; do
-              slug="$(echo "$f" | tr '/.' '__')"
-              envsubst < "$f" > "/tmp/rendered/${slug}.yaml"
-            done
           done
 
       - name: Validate all rendered manifests against Kubernetes schemas

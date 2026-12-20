@@ -34,7 +34,6 @@ fi
 : "${GIT_REPO_PATH_APP:=kubernetes/base}"
 : "${GIT_REPO_PATH_MONITORING:=monitoring/prometheus_grafana}"
 : "${GIT_REPO_PATH_LOKI:=monitoring/Loki}"
-: "${GIT_REPO_PATH_TRIVY:=monitoring/trivy}"
 : "${DEPLOY_TARGET:?DEPLOY_TARGET must be set by run.sh}"
 
 #  ARGO
@@ -42,7 +41,6 @@ fi
 : "${ARGOCD_LOCAL_PORT:?ARGOCD_LOCAL_PORT missing}"
 : "${PROMETHEUS_NAMESPACE:?PROMETHEUS_NAMESPACE missing}"
 : "${LOKI_NAMESPACE:?LOKI_NAMESPACE missing}"
-: "${TRIVY_NAMESPACE:?TRIVY_NAMESPACE missing}"
 : "${ARGOCD_VERSION:=v3.5.3}"
 : "${ARGOCD_ADMIN_PASSWORD:=}"
 : "${NAMESPACE:=devops-app}"
@@ -54,10 +52,10 @@ K8S_OVERLAY="${DEPLOY_TARGET}"
 export K8S_OVERLAY
 
 export ARGOCD_NAMESPACE ARGOCD_VERSION DEPLOY_TARGET NAMESPACE APP_NAME
-export PROMETHEUS_NAMESPACE LOKI_NAMESPACE TRIVY_NAMESPACE
+export PROMETHEUS_NAMESPACE LOKI_NAMESPACE
 export INGRESS_ENABLED INGRESS_HOST
 export GIT_REPO_URL GIT_REPO_BRANCH
-export GIT_REPO_PATH_APP GIT_REPO_PATH_MONITORING GIT_REPO_PATH_LOKI GIT_REPO_PATH_TRIVY
+export GIT_REPO_PATH_APP GIT_REPO_PATH_MONITORING GIT_REPO_PATH_LOKI
 
 # argocd CLI wrapper
 argocd_cmd() {
@@ -540,7 +538,7 @@ generate_argocd_apps() {
     local required_vars=(
         GIT_REPO_URL GIT_REPO_BRANCH DEPLOY_TARGET APP_NAME
         ARGOCD_NAMESPACE NAMESPACE
-        PROMETHEUS_NAMESPACE LOKI_NAMESPACE TRIVY_NAMESPACE
+        PROMETHEUS_NAMESPACE LOKI_NAMESPACE
     )
     for v in "${required_vars[@]}"; do
         [[ -z "${!v:-}" ]] && { print_error "Required variable not set: ${BOLD}${v}${RESET}"; exit 1; }
@@ -783,7 +781,7 @@ wait_for_apps() {
     _wait_for_app "ingress-nginx" 300
 
     local app prod_app="${APP_NAME}-${DEPLOY_TARGET}"
-    local apps=("$prod_app" "${APP_NAME}-monitoring" "${APP_NAME}-loki" "${APP_NAME}-trivy")
+    local apps=("$prod_app" "${APP_NAME}-monitoring" "${APP_NAME}-loki")
 
     for app in "${apps[@]}"; do
         argocd_cmd app get "$app" --hard-refresh >/dev/null 2>&1 || true

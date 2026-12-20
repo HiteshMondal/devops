@@ -280,8 +280,8 @@ Structurally identical to `overlays/prod/`, with Azure-flavored substitutions:
 │         │  (repo stays clean) │        │   │     → commits encrypted Secret │
 │         └─ kubectl apply -k   │        │   └─▶ deploy_argo.sh               │
 │                               │        │         └─ ArgoCD watches Git,     │
-│ Monitoring/Loki/Trivy also    │        │            auto-syncs base+overlay │
-│ installed directly by run.sh  │        │            + Prometheus/Loki/Trivy │
+│ Monitoring/Loki       also    │        │            auto-syncs base+overlay │
+│ installed directly by run.sh  │        │            + Prometheus/Loki       │
 └───────────────────────────────┘        └────────────────────────────────────┘
 ```
 
@@ -481,7 +481,7 @@ Production contexts are **never** touched by this script — EKS/AKS context con
      │
      ├─▶ select_environment → "Local"
      ├─▶ configure_environment → DEPLOY_MODE=direct, ENABLE_KUBERNETES=true,
-     │                            ENABLE_MONITORING/LOKI/TRIVY=true
+     │                            ENABLE_MONITORING/LOKI=true
      ├─▶ detect_container_runtime → docker or podman
      ├─▶ configure_k8s_cluster → kube_context.sh auto-detects your cluster
      ├─▶ verify_kubernetes_ready → polls `kubectl get nodes` up to 12×5s
@@ -492,7 +492,6 @@ Production contexts are **never** touched by this script — EKS/AKS context con
      │
      ├─▶ deploy_monitoring.sh   → Prometheus + Grafana
      ├─▶ deploy_loki.sh         → Loki logging stack
-     └─▶ trivy.sh               → Trivy vulnerability scanning
 ```
 
 ---
@@ -504,7 +503,7 @@ Production contexts are **never** touched by this script — EKS/AKS context con
      │
      ├─▶ select_environment → "Production"
      ├─▶ configure_environment → DEPLOY_MODE=gitops, ENABLE_INFRA/IMAGE/ARGO=true
-     │                            (Kubernetes/Monitoring/Loki/Trivy handed to Argo)
+     │                            (Kubernetes/Monitoring/Loki handed to Argo)
      ├─▶ select_cloud_provider → AWS or Azure
      ├─▶ select_infra_action → plan / apply / destroy
      ├─▶ _confirm_deployment  → explicit y/N gate before anything mutates
@@ -523,7 +522,7 @@ Production contexts are **never** touched by this script — EKS/AKS context con
      │
      └─▶ deploy_argo.sh
             → installs ArgoCD, registers Applications for:
-              devops-app (this overlay), monitoring, loki, trivy
+              devops-app (this overlay), monitoring, loki
             → ArgoCD syncs from Git from that point forward
               (self-healing: any manual kubectl drift is reverted)
 ```

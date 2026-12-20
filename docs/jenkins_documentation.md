@@ -98,7 +98,7 @@ a Jenkinsfile, a Docker image layer, or committed to Git.
 
 | Jenkins credential ID      | Source env var(s)                            | Used by                      |
 |----------------------------|----------------------------------------------|------------------------------|
-| `dockerhub-credentials`    | `DOCKERHUB_USERNAME`, `DOCKERHUB_PASSWORD`   | Image build & push, Trivy    |
+| `dockerhub-credentials`    | `DOCKERHUB_USERNAME`, `DOCKERHUB_PASSWORD`   | Image build & push           |
 | `github-credentials`       | `GITHUB_USERNAME`, `GITHUB_TOKEN`            | Job Git checkout             |
 | `github-token`             | `GITHUB_TOKEN`                               | Any step needing a bare PAT  |
 | `aws-access-key-id`        | `AWS_ACCESS_KEY_ID`                          | Terraform (infra pipeline)   |
@@ -121,8 +121,7 @@ a Jenkinsfile, a Docker image layer, or committed to Git.
 
 ### `pipelines/Jenkinsfile` — application pipeline
 
-Stages: **Checkout → Verify toolchain → Test → Build & Push Image →
-Security Scan (Trivy) → Deploy**.
+Stages: **Checkout → Verify toolchain → Test → Build & Push Image → Deploy**.
 
 - `DEPLOY_TARGET=local` runs `platform/deployment/kubernetes/deploy_kubernetes.sh`
   directly against the cluster in the `kubeconfig` credential — mirroring
