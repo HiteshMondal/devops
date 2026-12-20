@@ -7,6 +7,7 @@ echoes the ID back in the response header so it can be correlated across
 services and in Loki.
 """
 import logging
+import re
 import time
 import uuid
 from contextvars import ContextVar
@@ -14,10 +15,9 @@ from contextvars import ContextVar
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
-logger = logging.getLogger("uvicorn.access")
-
+logger = logging.getLogger("uvicorn.error")   # uvicorn.access has a fixed 5-arg formatter
 _request_id_ctx: ContextVar[str] = ContextVar("request_id", default="-")
-
+_SAFE_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 
 def get_request_id() -> str:
     return _request_id_ctx.get()
@@ -25,7 +25,8 @@ def get_request_id() -> str:
 
 class RequestContextLogMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
+        inbound = request.headers.get("X-Request-ID", "")
+        request_id = inbound if _SAFE_ID.fullmatch(inbound) else str(uuid.uuid4())
         token = _request_id_ctx.set(request_id)
         start = time.perf_counter()
 

@@ -178,6 +178,27 @@ async def proxy_request(request: Request, slug: str, path: str) -> Response:
         return await run_in_threadpool(_serve_from_bundle, provider, request, info, path, cors)
     return await _forward(request, slug, base, path, cors)
 
+def _declared_length(headers) -> int | None:
+    try:
+        return int(headers["content-length"])
+    except (KeyError, ValueError):
+        return None
+
+
+async def _read_capped(upstream, limit: int):
+    """(body, None) if it fits in `limit`, else (None, stream) replaying what was read, then the rest."""
+    chunks, size, stream = [], 0, upstream.aiter_raw()
+    async for chunk in stream:
+        chunks.append(chunk)
+        size += len(chunk)
+        if size > limit:
+            async def replay():
+                for c in chunks:
+                    yield c
+                async for c in stream:
+                    yield c
+            return None, replay()
+    return b"".join(chunks), None
 
 async def _forward(request: Request, slug: str, base: str, path: str, cors: dict) -> Response:
     prefix = f"/apps/{slug}"
@@ -214,15 +235,18 @@ async def _forward(request: Request, slug: str, base: str, path: str, cors: dict
     out.update(cors)
 
     ctype = upstream.headers.get("content-type", "").split(";")[0].strip().lower()
-    length = int(upstream.headers.get("content-length") or 0)
+    declared = _declared_length(upstream.headers)
     if (
         ctype in ("text/html", "text/css")
         and "content-encoding" not in upstream.headers
         and request.method != "HEAD"
         and upstream.status_code not in (204, 304)
-        and length <= _MAX_REWRITE
+        and (declared is None or declared <= _MAX_REWRITE)
     ):
-        raw = await upstream.aread()
+        raw, rest = await _read_capped(upstream, _MAX_REWRITE)
+        if raw is None:   # over the cap: pass through untouched
+            return StreamingResponse(rest, status_code=upstream.status_code, headers=out,
+                                     background=BackgroundTask(upstream.aclose))
         await upstream.aclose()
         encoding = upstream.encoding or "utf-8"
         body = rewrite_root_paths(raw.decode(encoding, errors="replace"), prefix).encode(encoding, errors="replace")

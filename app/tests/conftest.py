@@ -13,10 +13,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.database import Base
 from src.main import app, db_session
 from src.config import config
-
+from src.deployer import set_backend
+from src.deployer.simulated import SimulatedBackend
 
 @pytest.fixture()
 def client(monkeypatch):
+    set_backend(SimulatedBackend())
     monkeypatch.setattr(config, "JWT_SECRET", "test-only-jwt-secret")
     # Use a shared in-memory SQLite DB (StaticPool keeps the same connection
     # alive across the pool so ":memory:" isn't wiped between uses).
@@ -52,3 +54,4 @@ def client(monkeypatch):
         yield test_client
 
     app.dependency_overrides.clear()
+    set_backend(None)

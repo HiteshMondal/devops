@@ -172,6 +172,7 @@ async function loadApps() {
     console.error(err);
   }
   const busy = state.apps.some((a) => a.status === "deploying");
+  clearTimeout(state.timer);
   state.timer = setTimeout(loadApps, busy ? 4000 : 20000);
 }
 

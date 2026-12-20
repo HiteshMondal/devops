@@ -83,7 +83,7 @@ def hit_rate_limit(key: str, limit: int, window: int) -> bool:
             return False
         k = f"ratelimit:{key}"
         count = r.incr(k)
-        if count == 1:
+        if count == 1 or r.ttl(k) < 0:   # also repairs a key whose EXPIRE was lost
             r.expire(k, window)
         return count > limit
     except Exception as exc:  # noqa: BLE001

@@ -51,6 +51,7 @@ class Config:
     DEPLOYER_BACKEND = _str("DEPLOYER_BACKEND", "auto")        # auto | kubernetes | simulated
     DEPLOYER_NAMESPACE = _str("DEPLOYER_NAMESPACE", "user-apps")
     DEPLOYER_ALLOWED_EMAILS = _str("DEPLOYER_ALLOWED_EMAILS", "")   # extra people allowed to deploy
+    ADMIN_EMAILS = _str("ADMIN_EMAILS", "")   # comma-separated; empty = first registered user is admin
     DEPLOYER_SANDBOX = _bool("DEPLOYER_SANDBOX", True)
     DEPLOYER_MAX_APPS = _int("DEPLOYER_MAX_APPS", 20)
     # ingress-nginx rejects bodies > 1 MiB by default, hence the upload cap

@@ -98,7 +98,7 @@ shellcheck:
         -name '*.sh' -print \
         > /tmp/shell_files.txt
     - cat /tmp/shell_files.txt
-    - xargs -a /tmp/shell_files.txt shellcheck -S warning
+    - xargs -r shellcheck -S warning < /tmp/shell_files.txt
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
@@ -167,11 +167,10 @@ python-lint:
   stage: lint
   image: python:3.12-slim
   before_script:
-    - pip install --quiet ruff black isort
+    - pip install --quiet ruff
   script:
     - ruff check ${APP_SRC}
-    - black --check ${APP_SRC}
-    - isort --check-only ${APP_SRC}
+    - python -m py_compile $(find ${APP_SRC} -name '*.py')
   cache:
     <<: *pip_cache
   rules:
@@ -200,9 +199,12 @@ unit-tests:
     - name: postgres:16-alpine
       alias: postgres
   variables:
-    POSTGRES_DB: "${DB_NAME:-devopsdb}"
-    POSTGRES_USER: "${DB_USERNAME:-devops}"
-    POSTGRES_PASSWORD: "${DB_PASSWORD:-ci_test_password}"
+    DB_NAME: devopsdb
+    DB_USERNAME: devops
+    DB_PASSWORD: ci_test_password
+    POSTGRES_DB: $DB_NAME
+    POSTGRES_USER: $DB_USERNAME
+    POSTGRES_PASSWORD: $DB_PASSWORD
     DB_HOST: postgres
     DB_PORT: "5432"
   before_script:

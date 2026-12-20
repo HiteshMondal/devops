@@ -21,4 +21,4 @@ EXPOSE 8000
 # Shell form so ${APP_PORT} is resolved from the container's real
 # environment at runtime (injected via the Kubernetes ConfigMap/Secret,
 # docker-compose, or `docker run -e APP_PORT=...`).
-CMD ["sh", "-c", "uvicorn src.main:app --host 0.0.0.0 --port ${APP_PORT:-8000} --log-level ${LOG_LEVEL:-info}"]
+CMD ["sh", "-c", "exec uvicorn src.main:app --host 0.0.0.0 --port ${APP_PORT:-8000} --log-level ${LOG_LEVEL:-info} --no-access-log"]

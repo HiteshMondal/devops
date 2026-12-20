@@ -520,11 +520,15 @@ deploy_image() {
         if [[ -z "${DOCKER_IMAGE_TAG:-}" || "$DOCKER_IMAGE_TAG" == "latest" ]]; then
             local app_hash
 
-            app_hash="$({
-                find "$PROJECT_ROOT/app" -type f -not -path '*/__pycache__/*' -print0 \
-                    | sort -z \
-                    | xargs -0 sha256sum
-            } | sha256sum | cut -c1-12)"
+            app_hash="$(
+                cd "$PROJECT_ROOT/app" && find . -type f \
+                    -not -path '*/__pycache__/*' -not -path './tests/*' -not -path './k8s/*' \
+                    -not -path './.pytest_cache/*' -not -path './.ruff_cache/*' \
+                    -not -path './.mypy_cache/*' -not -path './.venv/*' -not -path './venv/*' \
+                    -not -name '*.pyc' -not -name '*.db' -not -name '.env' -not -name 'README.md' \
+                    -print0 \
+                    | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12
+            )"
 
             if [[ -z "$app_hash" ]]; then
                 print_error "Could not generate application image version from app/"

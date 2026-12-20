@@ -116,10 +116,11 @@ def login(body: LoginIn, request: Request, session: DBSession):
     sec.failed_logins = 0
     sec.locked_until = None
     sec.last_login_at = now
+    user_id, user_email = user.id, user.email
+    session.commit()
     nosql.reset_rate_limit(rl_key)
-    nosql.log_activity(user.id, "login")
-    return {"access_token": create_access_token(user.id, user.email), "token_type": "bearer"}
-
+    nosql.log_activity(user_id, "login")
+    return {"access_token": create_access_token(user_id, user_email), "token_type": "bearer"}
 
 @router.post("/logout", status_code=204)
 def logout(
@@ -156,5 +157,7 @@ def change_password(body: ChangePasswordIn, current_user: CurrentUser, session: 
 
 @router.post("/logout-all", status_code=204)
 def logout_all(current_user: CurrentUser, session: DBSession):
+    uid = current_user.id
     get_or_create_security(session, current_user).password_changed_at = utcnow_naive()
-    nosql.log_activity(current_user.id, "logout_all")
+    session.commit()
+    nosql.log_activity(uid, "logout_all")

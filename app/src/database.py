@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from .circuit_breaker import CircuitOpenError, CircuitState, db_circuit_breaker
 from .config import config
@@ -91,6 +92,7 @@ def _build_engine():
             return create_engine(
                 "sqlite:///:memory:",
                 connect_args={"check_same_thread": False},
+                poolclass=StaticPool,
             )
     logger.info("Database backend: SQLite (%s)", config.DB_SQLITE_PATH)
     return create_engine(SQLITE_URL, connect_args={"check_same_thread": False})
@@ -107,7 +109,10 @@ class Base(DeclarativeBase):
 def init_db() -> None:
     from . import models  # noqa: F401 — ensure models are registered
     Base.metadata.create_all(bind=engine)
-
+    ddl = _INDEX_DDL + (_INDEX_DDL_PG if engine.dialect.name == "postgresql" else _INDEX_DDL_SQLITE)
+    with engine.begin() as conn:
+        for stmt in ddl:
+            conn.execute(text(stmt))
 
 @contextmanager
 def get_session():
@@ -122,8 +127,8 @@ def get_session():
         session.commit()
     except (OperationalError, InterfaceError):
         # Connectivity failures only: this is what the breaker protects against.
-        session.rollback()
         db_circuit_breaker._record_failure()
+        session.rollback()
         raise
     except Exception:
         session.rollback()

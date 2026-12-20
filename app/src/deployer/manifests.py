@@ -39,7 +39,7 @@ def resource_name(slug: str) -> str:
 
 
 def service_host(slug: str) -> str:
-    return f"{resource_name(slug)}.{config.DEPLOYER_NAMESPACE}.svc.cluster.local"
+    return f"{resource_name(slug)}.{config.DEPLOYER_NAMESPACE}.svc"   # resolved via the pod's search domains
 
 
 def _image(kind: str) -> str:

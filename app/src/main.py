@@ -55,9 +55,20 @@ app.include_router(auth_router)
 app.include_router(deploy_router)
 app.include_router(apps_router)
 
+def _check_jwt_secret() -> None:
+    secret = config.JWT_SECRET
+    if secret and not secret.startswith("$(") and len(secret) >= 16:
+        return
+    msg = "JWT_SECRET is empty, too short, or an unexpanded shell placeholder"
+    if config.APP_ENV == "production":
+        raise RuntimeError(msg)
+    logger.warning(msg)
+
+
 
 @app.on_event("startup")
 def on_startup():
+    _check_jwt_secret()
     init_db()
     logger.info("NoSQL status: %s", nosql.health())
     try:
@@ -100,7 +111,7 @@ def readiness():
             session.execute(text("SELECT 1"))
         checks["database"] = "ok"
         overall_ok = True
-    except (SQLAlchemyError, RuntimeError) as exc:
+    except (SQLAlchemyError, RuntimeError, CircuitOpenError) as exc:
         logger.warning("Readiness DB check failed: %s", exc)
 
     return JSONResponse(

@@ -8,4 +8,6 @@ passlib==1.7.4
 pyjwt==2.13.0
 prometheus-client==0.21.0
 psycopg[binary]==3.2.10
-python-multipart
+python-multipart==0.0.20
+redis==5.2.1
+pymongo==4.10.1
