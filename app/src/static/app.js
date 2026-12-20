@@ -1,548 +1,280 @@
-// Portfolio frontend — boilerplate, single file on purpose.
-// All markup and styles are generated here; index.html only loads this file.
-// Extend by adding more sections to renderApp() and more routes in main.py.
-
-const STYLES = `
-  :root {
-    --bg: #0f1115; --surface: #171a21; --text: #e8e9ec; --muted: #9aa0ab;
-    --accent: #5b8cff; --border: #262a33; font-family: system-ui, sans-serif;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: var(--bg); color: var(--text); line-height: 1.6; }
-  header { padding: 3rem 1.5rem; text-align: center; border-bottom: 1px solid var(--border); }
-  header h1 { font-size: 2.2rem; }
-  header p { color: var(--muted); margin-top: .5rem; }
-  main { max-width: 800px; margin: 0 auto; padding: 2rem 1.5rem; }
-  section { margin-bottom: 3rem; }
-  section h2 { margin-bottom: 1rem; font-size: 1.4rem; }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
-          padding: 1.25rem; margin-bottom: 1rem; }
-  .card a { color: var(--accent); text-decoration: none; }
-  .card-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
-  .card-actions { display: flex; gap: .5rem; flex-shrink: 0; }
-  .card-actions button { width: auto; padding: .35rem .7rem; font-size: .8rem; }
-  .btn-secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
-  .btn-danger { background: transparent; border: 1px solid #ff6b6b; color: #ff6b6b; }
-  form { display: flex; flex-direction: column; gap: .75rem; }
-  input, textarea { background: var(--surface); border: 1px solid var(--border); color: var(--text);
-                     padding: .7rem; border-radius: 8px; font: inherit; }
-  button { background: var(--accent); color: #fff; border: none; padding: .7rem;
-           border-radius: 8px; cursor: pointer; font: inherit; }
-  button:disabled { opacity: .6; cursor: default; }
-  .muted { color: var(--muted); font-size: .9rem; }
-  footer { text-align: center; color: var(--muted); padding: 2rem; font-size: .85rem; }
-
-  .auth-box { display: flex; flex-direction: column; gap: .75rem; max-width: 320px; }
-  .auth-toggle { display: flex; gap: 1rem; margin-bottom: .5rem; }
-  .auth-toggle button { background: none; border: none; color: var(--muted); cursor: pointer;
-                         padding: 0; font: inherit; border-bottom: 2px solid transparent;
-                         border-radius: 0; }
-  .auth-toggle button.active { color: var(--text); border-color: var(--accent); }
-  .auth-user-badge { display: flex; align-items: center; gap: .75rem; color: var(--muted); }
-  .auth-user-badge button { width: auto; padding: .4rem .8rem; font-size: .85rem; }
-  .auth-error { color: #ff6b6b; font-size: .85rem; min-height: 1.2em; }
-
-  .tabs { display: flex; gap: .5rem; margin-bottom: 1rem; }
-  .tabs button { background: var(--surface); border: 1px solid var(--border); color: var(--muted);
-                 width: auto; padding: .5rem 1rem; font-size: .9rem; }
-  .tabs button.active { color: var(--text); border-color: var(--accent); }
-
-  .pagination { display: flex; align-items: center; gap: .75rem; margin-top: 1rem; }
-  .pagination button { width: auto; padding: .4rem .9rem; font-size: .85rem; }
-
-  .inline-edit-form { display: flex; flex-direction: column; gap: .5rem; margin-top: .5rem; }
-`;
+// Deploy Hub frontend — plain JS, no build step, no inline scripts (CSP-safe).
+// All dynamic text goes through textContent/append, never innerHTML.
+"use strict";
 
 const TOKEN_KEY = "access_token";
+const KIND = { static: "Website", python: "Python", node: "Node.js" };
+const ACCEPT = ".zip,.tar.gz,.tgz,.tar,.html,.htm,.py,.js,.mjs,.cjs";
+const state = { me: null, platform: null, apps: [], page: 1, totalPages: 1, timer: null };
+
+const $ = (sel) => document.querySelector(sel);
 const getToken = () => localStorage.getItem(TOKEN_KEY);
 const setToken = (t) => localStorage.setItem(TOKEN_KEY, t);
 const clearToken = () => localStorage.removeItem(TOKEN_KEY);
+const fmtSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MiB` : `${Math.max(1, Math.round(n / 1024))} KiB`);
 
-function authHeaders() {
-  const token = getToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
-
-function injectStyles() {
-  const style = document.createElement("style");
-  style.textContent = STYLES;
-  document.head.appendChild(style);
-}
-
-async function fetchJSON(url, options) {
-  const res = await fetch(url, options);
-  let body = null;
-  try {
-    body = await res.json();
-  } catch {
-    // No/invalid JSON body — leave body null, res.ok still tells us the outcome.
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value === false || value == null) continue;
+    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else el.setAttribute(key, value === true ? "" : value);
   }
+  for (const kid of kids.flat()) {
+    if (kid === false || kid == null) continue;
+    el.append(kid instanceof Node ? kid : String(kid));
+  }
+  return el;
+}
+
+async function api(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(path, { ...options, headers });
+  if (res.status === 204) return null;
+  let body = null;
+  try { body = await res.json(); } catch { /* no body */ }
   if (!res.ok) {
-    const detail = body && body.detail;
-    const message = Array.isArray(detail)
-      ? detail.map((d) => d.msg).join(", ")
-      : (detail || `Request failed: ${res.status}`);
-    throw new Error(message);
+    const d = body && body.detail;
+    throw new Error(Array.isArray(d) ? d.map((x) => x.msg).join(", ") : d || `Request failed (${res.status})`);
   }
   return body;
 }
 
-function renderShell() {
-  document.body.innerHTML = `
-    <header>
-      <h1>Hitesh Mondal</h1>
-      <p>Software Engineer — building things with code</p>
-    </header>
-    <main>
-      <section id="about">
-        <h2>About</h2>
-        <p class="muted"> DevOps/SRE/SDE</p>
-      </section>
-      <section id="auth">
-        <h2>Account</h2>
-        <div id="auth-container" class="muted">Loading…</div>
-      </section>
-      <section id="projects">
-        <h2>Projects</h2>
-        <div id="projects-tabs" class="tabs" style="display:none;">
-          <button data-tab="all" class="active">All Projects</button>
-          <button data-tab="mine">My Projects</button>
-        </div>
-        <div id="new-project-container"></div>
-        <div id="projects-list" class="muted">Loading projects…</div>
-        <div id="projects-pagination"></div>
-      </section>
-      <section id="admin-inbox" style="display:none;">
-        <h2>Contact Inbox</h2>
-        <p class="muted">Visible only to signed-in users.</p>
-        <div id="inbox-list" class="muted">Loading…</div>
-        <div id="inbox-pagination"></div>
-      </section>
-      <section id="contact">
-        <h2>Contact</h2>
-        <form id="contact-form">
-          <input name="name" placeholder="Your name" required />
-          <input name="email" type="email" placeholder="Your email" required />
-          <textarea name="message" placeholder="Message" rows="4" required></textarea>
-          <button type="submit">Send</button>
-        </form>
-        <p id="contact-status" class="muted"></p>
-      </section>
-    </main>
-    <footer>Deployed via the platform &middot; ${new Date().getFullYear()}</footer>
-  `;
+function notify(message, isError = false) {
+  const el = $("#notice");
+  el.textContent = message;
+  el.className = "notice" + (isError ? " error" : "");
+  el.hidden = !message;
 }
 
-// Projects: list (all / mine), create, inline edit, delete, pagination
-
-const projectsState = {
-  tab: "all",
-  page: 1,
-  pageSize: 10,
-  currentUser: null,
-};
-
-function projectCard(p, isOwner) {
-  const editable = isOwner
-    ? `
-      <div class="card-actions">
-        <button class="btn-secondary" data-action="edit" data-id="${p.id}">Edit</button>
-        <button class="btn-danger" data-action="delete" data-id="${p.id}">Delete</button>
-      </div>`
-    : "";
-
-  return `
-    <div class="card" data-project-id="${p.id}">
-      <div class="card-row">
-        <div>
-          <strong>${p.title}</strong>
-          <p class="muted">${p.description || ""}</p>
-          ${p.link ? `<a href="${p.link}" target="_blank" rel="noopener">${p.link}</a>` : ""}
-        </div>
-        ${editable}
-      </div>
-      <div class="edit-slot"></div>
-    </div>
-  `;
+// ── shell ────────────────────────────────────────────────────────────────────
+function buildShell() {
+  document.body.replaceChildren(
+    h("header", null,
+      h("h1", null, "Deploy Hub"),
+      h("p", { class: "muted" }, "Upload a website or app, deploy it on the cluster, open it from here. ",
+        h("span", { id: "backend-pill", class: "pill" }))),
+    h("main", null,
+      h("div", { id: "notice", class: "notice", hidden: true }),
+      h("div", { id: "banner" }),
+      h("section", null, h("h2", null, "Deployed apps"), h("div", { id: "apps", class: "grid" }), h("div", { id: "pager", class: "pager" })),
+      h("section", null, h("h2", null, "Deploy something new"), h("div", { id: "deploy" })),
+      h("section", null, h("h2", null, "Account"), h("div", { id: "auth" }))),
+    h("dialog", { id: "logs-dialog" },
+      h("div", { class: "dialog-head" },
+        h("strong", { id: "logs-title" }),
+        h("div", null, h("button", { id: "logs-refresh" }, "Refresh"), " ", h("button", { id: "logs-close" }, "Close"))),
+      h("pre", { id: "logs-body" })),
+  );
 }
 
-function wireProjectCardActions(listEl) {
-  listEl.querySelectorAll('[data-action="delete"]').forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      if (!confirm("Delete this project?")) return;
-      try {
-        await fetchJSON(`/api/v1/projects/${btn.dataset.id}`, {
-          method: "DELETE",
-          headers: authHeaders(),
-        });
-        loadProjects();
-      } catch (err) {
-        alert(err.message);
-      }
-    });
-  });
-
-  listEl.querySelectorAll('[data-action="edit"]').forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const card = listEl.querySelector(`[data-project-id="${btn.dataset.id}"]`);
-      const slot = card.querySelector(".edit-slot");
-      if (slot.dataset.open === "true") {
-        slot.innerHTML = "";
-        slot.dataset.open = "false";
-        return;
-      }
-      const title = card.querySelector("strong").textContent;
-      const desc = card.querySelector("p.muted").textContent;
-      const linkEl = card.querySelector("a");
-      const link = linkEl ? linkEl.href : "";
-
-      slot.dataset.open = "true";
-      slot.innerHTML = `
-        <form class="inline-edit-form" data-id="${btn.dataset.id}">
-          <input name="title" value="${title.replace(/"/g, "&quot;")}" required />
-          <textarea name="description" rows="2">${desc}</textarea>
-          <input name="link" value="${link}" placeholder="https://..." />
-          <button type="submit">Save</button>
-        </form>
-      `;
-      slot.querySelector("form").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const data = Object.fromEntries(new FormData(e.target).entries());
-        try {
-          await fetchJSON(`/api/v1/projects/${btn.dataset.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json", ...authHeaders() },
-            body: JSON.stringify(data),
-          });
-          loadProjects();
-        } catch (err) {
-          alert(err.message);
-        }
-      });
-    });
-  });
-}
-
-function renderPagination(container, page, totalPages, onChange) {
-  if (totalPages <= 1) {
-    container.innerHTML = "";
-    return;
+function renderBanner() {
+  const p = state.platform;
+  const box = $("#banner");
+  box.replaceChildren();
+  $("#backend-pill").textContent = p ? `backend: ${p.backend}` : "";
+  if (!p) return;
+  if (!p.ready) box.append(h("div", { class: "banner warn" }, p.detail || "Deployments are unavailable right now."));
+  else if (p.backend === "simulated") {
+    box.append(h("div", { class: "banner info" }, "No cluster detected: only static websites can be deployed (served by the platform itself)."));
   }
-  container.innerHTML = `
-    <div class="pagination">
-      <button ${page <= 1 ? "disabled" : ""} data-dir="prev">&larr; Prev</button>
-      <span class="muted">Page ${page} of ${totalPages}</span>
-      <button ${page >= totalPages ? "disabled" : ""} data-dir="next">Next &rarr;</button>
-    </div>
-  `;
-  container.querySelector('[data-dir="prev"]')?.addEventListener("click", () => onChange(page - 1));
-  container.querySelector('[data-dir="next"]')?.addEventListener("click", () => onChange(page + 1));
 }
 
-async function loadProjects() {
-  const listEl = document.getElementById("projects-list");
-  const paginationEl = document.getElementById("projects-pagination");
-  const endpoint = projectsState.tab === "mine" ? "/api/v1/projects/mine" : "/api/v1/projects";
+// ── apps ─────────────────────────────────────────────────────────────────────
+function pickFile(onPick) {
+  const input = h("input", { type: "file", accept: ACCEPT });
+  input.addEventListener("change", () => input.files[0] && onPick(input.files[0]));
+  input.click();
+}
 
-  try {
-    const data = await fetchJSON(
-      `${endpoint}?page=${projectsState.page}&page_size=${projectsState.pageSize}`,
-      { headers: projectsState.tab === "mine" ? authHeaders() : {} }
+async function act(label, fn) {
+  notify(`${label}…`);
+  try { await fn(); notify(`${label}: done.`); await loadApps(); }
+  catch (err) { notify(err.message, true); }
+}
+
+function redeploy(app, file) {
+  const fd = new FormData();
+  if (file) fd.append("file", file);
+  return api(`/api/v1/deployments/${app.slug}/redeploy`, { method: "POST", body: fd });
+}
+const control = (app, action) => api(`/api/v1/deployments/${app.slug}/${action}`, { method: "POST" });
+
+async function showLogs(app) {
+  const dlg = $("#logs-dialog");
+  const body = $("#logs-body");
+  $("#logs-title").textContent = `Logs — ${app.name}`;
+  const load = async () => {
+    body.textContent = "Loading…";
+    try { body.textContent = (await api(`/api/v1/deployments/${app.slug}/logs?tail=300`)).logs; }
+    catch (err) { body.textContent = err.message; }
+  };
+  $("#logs-refresh").onclick = load;
+  $("#logs-close").onclick = () => dlg.close();
+  if (!dlg.open) dlg.showModal();
+  await load();
+}
+
+function appCard(a) {
+  const mine = state.me && (state.me.is_admin || state.me.id === a.owner_id);
+  const open = a.status === "running"
+    ? h("a", { class: "btn primary", href: a.open_url, target: "_blank", rel: "noopener" }, "Open ↗")
+    : h("span", { class: "btn primary disabled", title: a.status_detail || a.status }, "Open ↗");
+  const actions = [open];
+  if (mine) {
+    actions.push(
+      h("button", { onclick: () => showLogs(a) }, "Logs"),
+      h("button", { onclick: () => pickFile((f) => act("Updating", () => redeploy(a, f))) }, "Update"),
+      h("button", { onclick: () => act("Restarting", () => redeploy(a, null)) }, "Restart"),
+      a.status === "stopped"
+        ? h("button", { onclick: () => act("Starting", () => control(a, "start")) }, "Start")
+        : h("button", { onclick: () => act("Stopping", () => control(a, "stop")) }, "Stop"),
+      h("button", {
+        class: "btn danger",
+        onclick: () => confirm(`Delete “${a.name}”?`) &&
+          act("Deleting", () => api(`/api/v1/deployments/${a.slug}`, { method: "DELETE" })),
+      }, "Delete"),
     );
+  }
+  return h("article", { class: "card" },
+    h("div", { class: "card-head" },
+      h("strong", null, a.name),
+      h("span", { class: `pill ${a.status}` }, a.status)),
+    h("span", { class: "muted" }, `${KIND[a.kind] || a.kind} · rev ${a.revision} · ${fmtSize(a.size_bytes)} · by ${a.owner}`),
+    a.description && h("p", { class: "muted" }, a.description),
+    a.status_detail && a.status !== "running" && h("p", { class: "muted" }, a.status_detail),
+    h("div", { class: "card-actions" }, ...actions));
+}
 
-    if (!data.items.length) {
-      listEl.textContent = projectsState.tab === "mine"
-        ? "You haven't added any projects yet."
-        : "No projects added yet.";
-      paginationEl.innerHTML = "";
-      return;
-    }
+function renderApps() {
+  const box = $("#apps");
+  box.replaceChildren(...(state.apps.length ? state.apps.map(appCard) : [h("p", { class: "muted" }, "Nothing deployed yet.")]));
+  const pager = $("#pager");
+  pager.replaceChildren();
+  if (state.totalPages > 1) {
+    pager.append(
+      h("button", { disabled: state.page <= 1, onclick: () => { state.page--; loadApps(); } }, "← Prev"),
+      h("span", { class: "muted" }, `Page ${state.page} of ${state.totalPages}`),
+      h("button", { disabled: state.page >= state.totalPages, onclick: () => { state.page++; loadApps(); } }, "Next →"));
+  }
+}
 
-    const currentUserId = projectsState.currentUser ? projectsState.currentUser.id : null;
-    listEl.innerHTML = data.items
-      .map((p) => projectCard(p, currentUserId !== null && p.owner_id === currentUserId))
-      .join("");
-    wireProjectCardActions(listEl);
-
-    renderPagination(paginationEl, data.page, data.total_pages, (newPage) => {
-      projectsState.page = newPage;
-      loadProjects();
-    });
+async function loadApps() {
+  clearTimeout(state.timer);
+  try {
+    const data = await api(`/api/v1/deployments?page=${state.page}&page_size=12`);
+    state.apps = data.items;
+    state.totalPages = data.total_pages;
+    renderApps();
   } catch (err) {
-    listEl.textContent = "Could not load projects.";
-    paginationEl.innerHTML = "";
     console.error(err);
   }
+  const busy = state.apps.some((a) => a.status === "deploying");
+  state.timer = setTimeout(loadApps, busy ? 4000 : 20000);
 }
 
-function renderProjectTabs(user) {
-  const tabsEl = document.getElementById("projects-tabs");
-  if (!user) {
-    tabsEl.style.display = "none";
-    projectsState.tab = "all";
-    return;
+// ── deploy form ──────────────────────────────────────────────────────────────
+function renderDeploy() {
+  const box = $("#deploy");
+  box.replaceChildren();
+  if (!state.me) return box.append(h("p", { class: "muted" }, "Log in to deploy."));
+  if (!state.me.can_deploy) {
+    return box.append(h("p", { class: "muted" }, "Your account can browse and open apps but is not allowed to deploy. Ask the platform admin to add you to DEPLOYER_ALLOWED_EMAILS."));
   }
-  tabsEl.style.display = "flex";
-  tabsEl.querySelectorAll("button").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.tab === projectsState.tab);
-    btn.onclick = () => {
-      projectsState.tab = btn.dataset.tab;
-      projectsState.page = 1;
-      renderProjectTabs(user);
-      loadProjects();
-    };
-  });
-}
-
-function renderNewProjectForm(user) {
-  const container = document.getElementById("new-project-container");
-  if (!user) {
-    container.innerHTML = "";
-    return;
-  }
-  container.innerHTML = `
-    <form id="new-project-form" class="card">
-      <input name="title" placeholder="Project title" required />
-      <textarea name="description" placeholder="Description" rows="2"></textarea>
-      <input name="link" placeholder="https://..." />
-      <button type="submit">Add project</button>
-    </form>
-  `;
-  container.querySelector("#new-project-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const form = e.target;
-    const button = form.querySelector("button");
-    button.disabled = true;
-    const data = Object.fromEntries(new FormData(form).entries());
-    try {
-      await fetchJSON("/api/v1/projects", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify(data),
-      });
-      form.reset();
-      loadProjects();
-    } catch (err) {
-      alert(err.message);
-    } finally {
-      button.disabled = false;
-    }
-  });
-}
-
-// Contact inbox (admin — any signed-in user)
-
-const inboxState = { page: 1, pageSize: 10 };
-
-async function loadInbox() {
-  const listEl = document.getElementById("inbox-list");
-  const paginationEl = document.getElementById("inbox-pagination");
-  try {
-    const data = await fetchJSON(
-      `/api/v1/contact?page=${inboxState.page}&page_size=${inboxState.pageSize}`,
-      { headers: authHeaders() }
-    );
-    if (!data.items.length) {
-      listEl.textContent = "No messages yet.";
-      paginationEl.innerHTML = "";
-      return;
-    }
-    listEl.innerHTML = data.items
-      .map(
-        (m) => `
-      <div class="card">
-        <strong>${m.name}</strong> <span class="muted">&lt;${m.email}&gt;</span>
-        <p>${m.message}</p>
-        <p class="muted">${new Date(m.created_at).toLocaleString()}</p>
-      </div>
-    `
-      )
-      .join("");
-    renderPagination(paginationEl, data.page, data.total_pages, (newPage) => {
-      inboxState.page = newPage;
-      loadInbox();
-    });
-  } catch (err) {
-    listEl.textContent = "Could not load messages.";
-    paginationEl.innerHTML = "";
-    console.error(err);
-  }
-}
-
-function renderAdminInboxSection(user) {
-  const section = document.getElementById("admin-inbox");
-  if (!user) {
-    section.style.display = "none";
-    return;
-  }
-  section.style.display = "block";
-  inboxState.page = 1;
-  loadInbox();
-}
-
-// Contact form
-
-function wireContactForm() {
-  const form = document.getElementById("contact-form");
-  const status = document.getElementById("contact-status");
+  const status = h("p", { class: "muted" });
+  const submit = h("button", { type: "submit", class: "primary" }, "Deploy");
+  const form = h("form", null,
+    h("label", null, "Name", h("input", { name: "name", required: true, maxlength: 100, placeholder: "My site" })),
+    h("label", null, "Description (optional)", h("textarea", { name: "description", rows: 2, maxlength: 1000 })),
+    h("label", null, "Type",
+      h("select", { name: "kind" },
+        h("option", { value: "auto" }, "Auto-detect"),
+        h("option", { value: "static" }, "Static website"),
+        h("option", { value: "python" }, "Python app"),
+        h("option", { value: "node" }, "Node.js app"))),
+    h("label", null, "Start command (optional, Python/Node — listen on $PORT)",
+      h("input", { name: "start_command", maxlength: 300, placeholder: "python -m uvicorn app:app --host 0.0.0.0 --port $PORT" })),
+    h("label", null, "Code file or archive", h("input", { name: "file", type: "file", required: true, accept: ACCEPT })),
+    submit, status);
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const button = form.querySelector("button");
-    button.disabled = true;
-    status.textContent = "Sending…";
-
-    const data = Object.fromEntries(new FormData(form).entries());
-
+    submit.disabled = true;
+    status.className = "muted";
+    status.textContent = "Uploading and deploying…";
     try {
-      await fetchJSON("/api/v1/contact", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      status.textContent = "Message sent — thanks!";
+      const app = await api("/api/v1/deployments", { method: "POST", body: new FormData(form) });
+      status.textContent = `Deployed “${app.name}”. It shows Running once the pod is ready.`;
       form.reset();
+      await loadApps();
     } catch (err) {
-      status.textContent = err.message || "Something went wrong. Try again later.";
-      console.error(err);
+      status.className = "error";
+      status.textContent = err.message;
     } finally {
-      button.disabled = false;
+      submit.disabled = false;
     }
   });
+  box.append(form);
 }
 
-// Auth
-
-async function fetchMe() {
-  const token = getToken();
-  if (!token) return null;
-  try {
-    const res = await fetch("/api/v1/auth/me", {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      clearToken();
-      return null;
-    }
-    return res.json();
-  } catch {
-    return null;
-  }
-}
-
-function onAuthStateChanged(user) {
-  projectsState.currentUser = user;
-  projectsState.tab = "all";
-  projectsState.page = 1;
-  renderProjectTabs(user);
-  renderNewProjectForm(user);
-  loadProjects();
-  renderAdminInboxSection(user);
-}
-
-function renderAuthSection(container, user) {
-  if (user) {
-    container.innerHTML = `
-      <div class="auth-user-badge">
-        <span>Signed in as <strong>${user.email}</strong></span>
-        <button id="logout-btn">Log out</button>
-      </div>
-    `;
-    document.getElementById("logout-btn").addEventListener("click", () => {
-      clearToken();
-      renderAuthSection(container, null);
-      onAuthStateChanged(null);
-    });
+// ── account ──────────────────────────────────────────────────────────────────
+function renderAuth() {
+  const box = $("#auth");
+  box.replaceChildren();
+  if (state.me) {
+    box.append(h("p", null, "Signed in as ", h("strong", null, state.me.email), " ",
+      h("button", {
+        onclick: async () => {
+          try { await api("/api/v1/auth/logout", { method: "POST" }); } catch { /* log out locally anyway */ }
+          clearToken();
+          await refreshSession();
+        },
+      }, "Log out")));
     return;
   }
-
-  let mode = "login"; // or "signup"
-
-  function draw() {
-    container.innerHTML = `
-      <div class="auth-toggle">
-        <button data-mode="login" class="${mode === "login" ? "active" : ""}">Log in</button>
-        <button data-mode="signup" class="${mode === "signup" ? "active" : ""}">Sign up</button>
-      </div>
-      <form id="auth-form" class="auth-box">
-        <input name="email" type="email" placeholder="Email" required />
-        <input name="password" type="password" placeholder="Password" required minlength="8" />
-        <button type="submit">${mode === "login" ? "Log in" : "Sign up"}</button>
-        <p id="auth-error" class="auth-error"></p>
-      </form>
-    `;
-
-    container.querySelectorAll(".auth-toggle button").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        mode = btn.dataset.mode;
-        draw();
-      });
-    });
-
-    const form = document.getElementById("auth-form");
+  let mode = "login";
+  const draw = () => {
+    const err = h("p", { class: "error" });
+    const form = h("form", null,
+      h("input", { name: "email", type: "email", placeholder: "Email", required: true }),
+      h("input", { name: "password", type: "password", placeholder: "Password (8+ chars, letter + number)", required: true, minlength: 8 }),
+      h("button", { type: "submit", class: "primary" }, mode === "login" ? "Log in" : "Sign up"), err);
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const errorEl = document.getElementById("auth-error");
-      errorEl.textContent = "";
-
-      const submitBtn = form.querySelector("button[type=submit]");
-      submitBtn.disabled = true;
-
-      const data = Object.fromEntries(new FormData(form).entries());
-      const endpoint = mode === "login" ? "/api/v1/auth/login" : "/api/v1/auth/signup";
-
-      let res;
+      err.textContent = "";
       try {
-        res = await fetch(endpoint, {
+        const body = await api(`/api/v1/auth/${mode}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data),
+          body: JSON.stringify(Object.fromEntries(new FormData(form))),
         });
-      } catch (err) {
-        errorEl.textContent = "Network error — check your connection and try again.";
-        submitBtn.disabled = false;
-        console.error(err);
-        return;
-      }
-
-      let body = {};
-      try {
-        body = await res.json();
-      } catch {
-        errorEl.textContent = `Unexpected server response (HTTP ${res.status}). Check server logs.`;
-        submitBtn.disabled = false;
-        return;
-      }
-
-      if (!res.ok) {
-        const detail = body.detail;
-        errorEl.textContent = Array.isArray(detail)
-          ? detail.map((d) => d.msg).join(", ")
-          : (detail || `Something went wrong (HTTP ${res.status}).`);
-        submitBtn.disabled = false;
-        return;
-      }
-
-      setToken(body.access_token);
-      const user = await fetchMe();
-      renderAuthSection(container, user);
-      onAuthStateChanged(user);
+        setToken(body.access_token);
+        await refreshSession();
+      } catch (ex) { err.textContent = ex.message; }
     });
-  }
-
+    const tab = (m, label) => h("button", { class: mode === m ? "active" : "", onclick: () => { mode = m; draw(); } }, label);
+    box.replaceChildren(h("div", { class: "auth-toggle" }, tab("login", "Log in"), tab("signup", "Sign up")), form);
+  };
   draw();
 }
 
-function renderApp() {
-  injectStyles();
-  renderShell();
-  wireContactForm();
-
-  const authContainer = document.getElementById("auth-container");
-  fetchMe().then((user) => {
-    renderAuthSection(authContainer, user);
-    onAuthStateChanged(user);
-  });
+// ── boot ─────────────────────────────────────────────────────────────────────
+async function refreshSession() {
+  state.me = null;
+  if (getToken()) {
+    try { state.me = await api("/api/v1/auth/me"); } catch { clearToken(); }
+  }
+  try { state.platform = await api("/api/v1/platform"); } catch { state.platform = null; }
+  renderBanner();
+  renderAuth();
+  renderDeploy();
+  renderApps();
 }
 
-document.addEventListener("DOMContentLoaded", renderApp);
+document.addEventListener("DOMContentLoaded", async () => {
+  buildShell();
+  await refreshSession();
+  await loadApps();
+});

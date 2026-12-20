@@ -18,6 +18,10 @@ def _int(name: str, default: int) -> int:
     except ValueError:
         return default
 
+def _bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    return default if raw is None else raw.strip().lower() in ("1", "true", "yes", "on")
+
 
 class Config:
     # Application
@@ -43,5 +47,24 @@ class Config:
     API_KEY = _str("API_KEY", "")
     SESSION_SECRET = _str("SESSION_SECRET", "")
 
+    # ── Deploy Hub (every value is optional; defaults work with no new env vars) ──
+    DEPLOYER_BACKEND = _str("DEPLOYER_BACKEND", "auto")        # auto | kubernetes | simulated
+    DEPLOYER_NAMESPACE = _str("DEPLOYER_NAMESPACE", "user-apps")
+    DEPLOYER_ALLOWED_EMAILS = _str("DEPLOYER_ALLOWED_EMAILS", "")   # extra people allowed to deploy
+    DEPLOYER_SANDBOX = _bool("DEPLOYER_SANDBOX", True)
+    DEPLOYER_MAX_APPS = _int("DEPLOYER_MAX_APPS", 20)
+    # ingress-nginx rejects bodies > 1 MiB by default, hence the upload cap
+    DEPLOYER_MAX_UPLOAD_BYTES = _int("DEPLOYER_MAX_UPLOAD_BYTES", 1_000_000)
+    # the bundle lives in a ConfigMap (hard limit 1 MiB)
+    DEPLOYER_MAX_BUNDLE_BYTES = _int("DEPLOYER_MAX_BUNDLE_BYTES", 786_432)
+    DEPLOYER_MAX_UNPACKED_BYTES = _int("DEPLOYER_MAX_UNPACKED_BYTES", 20 * 1024 * 1024)
+    DEPLOYER_MAX_FILES = _int("DEPLOYER_MAX_FILES", 2000)
+    DEPLOYER_IMAGE_STATIC = _str("DEPLOYER_IMAGE_STATIC", "nginxinc/nginx-unprivileged:1.27-alpine")
+    DEPLOYER_IMAGE_PYTHON = _str("DEPLOYER_IMAGE_PYTHON", "python:3.12-slim")
+    DEPLOYER_IMAGE_NODE = _str("DEPLOYER_IMAGE_NODE", "node:22-alpine")
+    DEPLOYER_CPU_REQUEST = _str("DEPLOYER_CPU_REQUEST", "20m")
+    DEPLOYER_CPU_LIMIT = _str("DEPLOYER_CPU_LIMIT", "250m")
+    DEPLOYER_MEMORY_REQUEST = _str("DEPLOYER_MEMORY_REQUEST", "64Mi")
+    DEPLOYER_MEMORY_LIMIT = _str("DEPLOYER_MEMORY_LIMIT", "256Mi")
 
 config = Config()

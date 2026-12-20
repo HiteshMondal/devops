@@ -16,6 +16,11 @@ logger = logging.getLogger("uvicorn.error")
 
 SQLITE_URL = f"sqlite:///{config.DB_SQLITE_PATH}"
 
+_INDEX_DDL = [
+    "CREATE INDEX IF NOT EXISTS ix_deployed_apps_created_at ON deployed_apps (created_at)",
+]
+_INDEX_DDL_PG: list[str] = []
+_INDEX_DDL_SQLITE: list[str] = []
 
 def _build_postgres_url() -> str | None:
     """Build a Postgres DSN from existing DB_* vars, or None if unset."""

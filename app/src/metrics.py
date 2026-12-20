@@ -1,9 +1,11 @@
 """Prometheus metrics — request counters and latency histogram.
 
-Exposed at GET /metrics in Prometheus text format. Deliberately
-dependency-free from the rest of the app (no DB/config coupling) so it
-can never be the reason a request fails.
+Same metric names and labels as before, so existing alerts and dashboards keep
+working. The `path` label is now the route *template* (computed after routing),
+which keeps cardinality bounded even for /apps/<slug>/<anything>.
 """
+import time
+
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -22,18 +24,29 @@ REQUEST_LATENCY = Histogram(
 )
 
 
+def _path_label(request: Request) -> str:
+    route = request.scope.get("route")
+    if route is not None:
+        return route.path
+    if request.url.path.startswith("/static"):
+        return "/static"
+    return "unmatched"
+
+
 class PrometheusMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        # Avoid unbounded label cardinality from path params (e.g. /projects/123)
-        path = request.scope.get("route").path if request.scope.get("route") else request.url.path
-
-        with REQUEST_LATENCY.labels(method=request.method, path=path).time():
+        start = time.perf_counter()
+        status = 500
+        try:
             response = await call_next(request)
-
-        REQUEST_COUNT.labels(
-            method=request.method, path=path, status=response.status_code
-        ).inc()
-        return response
+            status = response.status_code
+            return response
+        finally:
+            path = _path_label(request)
+            REQUEST_LATENCY.labels(method=request.method, path=path).observe(
+                time.perf_counter() - start
+            )
+            REQUEST_COUNT.labels(method=request.method, path=path, status=status).inc()
 
 
 def metrics_response() -> Response:
