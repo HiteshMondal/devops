@@ -30,7 +30,13 @@ _PREPARE = {
 
 _CONTAINER_SECURITY = {
     "allowPrivilegeEscalation": False,
-    "capabilities": {"drop": ["ALL"]},
+    "readOnlyRootFilesystem": True,
+    "capabilities": {
+        "drop": ["ALL"]
+    },
+    "seccompProfile": {
+        "type": "RuntimeDefault"
+    },
 }
 
 

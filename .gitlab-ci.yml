@@ -139,20 +139,29 @@ terraform-validate:
         - "platform/infra/terraform/**/*"
     - if: '$CI_COMMIT_BRANCH == "main"'
     - if: '$CI_COMMIT_BRANCH == "develop"'
-  allow_failure: true
 
 k8s-manifest-validate:
   stage: validate
   image: ghcr.io/yannh/kubeconform:latest-alpine
   script:
-    - echo "Validating base + overlay manifests with kubeconform..."
+    - echo "Validating base + overlay manifests..."
     - |
+      set -eu
+
       for overlay in local prod; do
         dir="platform/deployment/kubernetes/overlays/${overlay}"
+
         if [ -d "$dir" ]; then
           echo "== ${overlay} =="
-          /kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.29.0 \
-            $(find platform/deployment/kubernetes/base "$dir" -name '*.yaml' -o -name '*.yml') || true
+
+          kubectl kustomize "$dir" > "/tmp/${overlay}.yaml"
+
+          /kubeconform \
+            -strict \
+            -summary \
+            -ignore-missing-schemas \
+            -kubernetes-version 1.29.0 \
+            "/tmp/${overlay}.yaml"
         fi
       done
   rules:
@@ -161,7 +170,6 @@ k8s-manifest-validate:
         - "platform/deployment/kubernetes/**/*"
     - if: '$CI_COMMIT_BRANCH == "main"'
     - if: '$CI_COMMIT_BRANCH == "develop"'
-  allow_failure: true
 
 python-lint:
   stage: lint
@@ -246,14 +254,13 @@ dependency-scan:
   before_script:
     - pip install --quiet pip-audit
   script:
-    - pip-audit -r ${APP_DIR}/requirements.txt --strict || true
+    - pip-audit -r ${APP_DIR}/requirements.txt --strict
     - pip-audit -r ${APP_DIR}/requirements.txt -f json -o pip-audit-report.json
   artifacts:
     when: always
     paths:
       - pip-audit-report.json
     expire_in: 7 days
-  allow_failure: true
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
@@ -296,18 +303,6 @@ secret-scan:
     - if: '$CI_COMMIT_BRANCH == "main"'
     - if: '$CI_COMMIT_BRANCH == "develop"'
 
-filesystem-vuln-scan:
-  stage: security
-  image: aquasec/trivy:latest
-  script:
-    - trivy fs --scanners vuln,secret,misconfig --exit-code 0 --severity HIGH,CRITICAL --format table ${APP_DIR}
-  allow_failure: true
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes:
-        - "app/**/*"
-    - if: '$CI_COMMIT_BRANCH == "main"'
-    - if: '$CI_COMMIT_BRANCH == "develop"'
 
 container-build-validate:
   stage: build
@@ -325,30 +320,6 @@ container-build-validate:
     - docker build -t "${IMAGE_NAME}:${IMAGE_TAG}" ${APP_DIR}
     - docker image inspect "${IMAGE_NAME}:${IMAGE_TAG}" >/dev/null
     - echo "Build OK — image not pushed anywhere, no registry cost incurred."
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes:
-        - "app/**/*"
-    - if: '$CI_COMMIT_BRANCH == "main"'
-    - if: '$CI_COMMIT_BRANCH == "develop"'
-
-container-image-scan:
-  stage: build
-  image: docker:27
-  services:
-    - docker:27-dind
-  needs:
-    - container-build-validate
-  variables:
-    IMAGE_NAME: "ci-validate/${CI_PROJECT_NAME}"
-    IMAGE_TAG: "${CI_COMMIT_SHORT_SHA}"
-  before_script:
-    - apk add --no-cache curl
-    - curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
-    - docker build -t "${IMAGE_NAME}:${IMAGE_TAG}" ${APP_DIR}
-  script:
-    - trivy image --exit-code 0 --severity HIGH,CRITICAL --format table "${IMAGE_NAME}:${IMAGE_TAG}"
-  allow_failure: true
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:

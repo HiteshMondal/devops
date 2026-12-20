@@ -76,7 +76,6 @@ fi
 SEL_APP=false
 SEL_MONITORING=false
 SEL_LOKI=false
-SEL_TRIVY=false
 SEL_ARGOCD=false
 SEL_GITLAB_RUNNER=false
 SEL_KUBERNETES=false
@@ -112,7 +111,6 @@ show_menu() {
         "SEL_APP"                  "Application           devops-app namespace & workloads"
         "SEL_MONITORING"           "Monitoring            Prometheus + Grafana (monitoring ns)"
         "SEL_LOKI"                 "Loki                  Log aggregation (loki namespace)"
-        "SEL_TRIVY"                "Trivy                 Security scanner & exporter (trivy-system ns)"
         "SEL_ARGOCD"               "ArgoCD                argocd namespace + CRDs"
         "SEL_GITLAB_RUNNER"        "GitLab Runner         Unregister + stop"
         "SEL_KUBERNETES"           "Kubernetes            Delete all workloads (keeps cluster)"
@@ -150,7 +148,6 @@ select_services() {
         "SEL_APP"
         "SEL_MONITORING"
         "SEL_LOKI"
-        "SEL_TRIVY"
         "SEL_ARGOCD"
         "SEL_GITLAB_RUNNER"
         "SEL_KUBERNETES"
@@ -215,7 +212,6 @@ confirm_selection() {
     [[ "$SEL_APP"                  == true ]] && echo -e "${BOLD}${RED}|${RESET}    ${BOLD}${RED}(X)${RESET}  Application          devops-app namespace"
     [[ "$SEL_MONITORING"           == true ]] && echo -e "${BOLD}${RED}|${RESET}    ${BOLD}${RED}(X)${RESET}  Prometheus + Grafana  monitoring namespace"
     [[ "$SEL_LOKI"                 == true ]] && echo -e "${BOLD}${RED}|${RESET}    ${BOLD}${RED}(X)${RESET}  Loki                  loki namespace"
-    [[ "$SEL_TRIVY"                == true ]] && echo -e "${BOLD}${RED}|${RESET}    ${BOLD}${RED}(X)${RESET}  Trivy                 trivy-system namespace"
     [[ "$SEL_ARGOCD"               == true ]] && echo -e "${BOLD}${RED}|${RESET}    ${BOLD}${RED}(X)${RESET}  ArgoCD                argocd namespace + CRDs"
     [[ "$SEL_GITLAB_RUNNER"        == true ]] && echo -e "${BOLD}${RED}|${RESET}    ${BOLD}${RED}(X)${RESET}  GitLab Runner         unregister + stop"
     [[ "$SEL_KUBERNETES"           == true ]] && echo -e "${BOLD}${RED}|${RESET}    ${BOLD}${RED}(X)${RESET}  Kubernetes workloads  cluster preserved"
@@ -272,15 +268,6 @@ clean_loki() {
     print_ok "Loki removed"
 }
 
-clean_trivy() {
-    print_section "Trivy"
-    print_step "Deleting trivy namespace (removes exporter, scan jobs, cronjob, PVCs)..."
-    run_kubectl delete namespace trivy --ignore-not-found=true
-    print_step "Removing cluster-scoped Trivy RBAC (not namespace-bound)..."
-    run_kubectl delete clusterrolebinding trivy-operator --ignore-not-found=true
-    run_kubectl delete clusterrole trivy-operator --ignore-not-found=true
-    print_ok "Trivy removed"
-}
 
 clean_argocd() {
     print_section "ArgoCD"
@@ -430,7 +417,6 @@ main() {
     [[ "$SEL_APP"                  == true ]] && clean_app
     [[ "$SEL_MONITORING"           == true ]] && clean_monitoring
     [[ "$SEL_LOKI"                 == true ]] && clean_loki
-    [[ "$SEL_TRIVY"                == true ]] && clean_trivy
     [[ "$SEL_ARGOCD"               == true ]] && clean_argocd
     [[ "$SEL_GITLAB_RUNNER"        == true ]] && clean_gitlab_runner
     [[ "$SEL_KUBERNETES"           == true ]] && clean_kubernetes_workloads

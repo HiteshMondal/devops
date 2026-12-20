@@ -64,19 +64,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Resolve which env file to use
-        id: resolve
+      - name: Validate environment template
+        id: dotenv
+        shell: bash
         run: |
           set -euo pipefail
+
           if [[ -f .env ]]; then
-            echo "file=.env" >> "$GITHUB_OUTPUT"
-          elif [[ -f .env.example ]]; then
-            echo "file=.env.example" >> "$GITHUB_OUTPUT"
-            echo "::notice::No .env committed — using .env.example defaults for CI"
-          else
-            echo "::error::Neither .env nor .env.example found at repo root"
+            echo "::error::.env must never be committed to Git."
             exit 1
           fi
+
+          if [[ ! -f .env.example ]]; then
+            echo "::error::.env.example is missing."
+            exit 1
+          fi
+
+          app_name="$(sed -n 's/^APP_NAME=//p' .env.example | head -n 1)"
+          namespace="$(sed -n 's/^NAMESPACE=//p' .env.example | head -n 1)"
+          app_port="$(sed -n 's/^APP_PORT=//p' .env.example | head -n 1)"
+
+          {
+            echo "app_name=${app_name:-devops-app}"
+            echo "namespace=${namespace:-devops-app}"
+            echo "app_port=${app_port:-8000}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Export values needed by later jobs
         id: dotenv
@@ -269,17 +281,19 @@ jobs:
             fi
           done
 
-      - name: Render standalone manifests (envsubst from .env)
+      - name: Render standalone manifests
         run: |
           set -euo pipefail
-          set -a
-          # shellcheck disable=SC1090
-          source "${{ needs.load-env.outputs.env_source }}"
-          set +a
           mkdir -p /tmp/rendered
+
           for dir in monitoring/prometheus monitoring/grafana monitoring/loki monitoring/trivy platform/deployment/kubernetes/base; do
             [[ -d "$dir" ]] || continue
-            find "$dir" -maxdepth 1 -type f \( -name "*.yaml" -o -name "*.yml" \) ! -name "kustomization.yaml" ! -name "alerts.yaml" | while read -r f; do
+
+            find "$dir" -maxdepth 1 -type f \
+              \( -name "*.yaml" -o -name "*.yml" \) \
+              ! -name "kustomization.yaml" \
+              ! -name "alerts.yaml" |
+            while read -r f; do
               slug="$(echo "$f" | tr '/.' '__')"
               envsubst < "$f" > "/tmp/rendered/${slug}.yaml"
             done

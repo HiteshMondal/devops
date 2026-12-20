@@ -101,7 +101,6 @@ patches:
       metadata:
         name: devops-app-ingress
         annotations:
-          nginx.ingress.kubernetes.io/rewrite-target: /
           traefik.ingress.kubernetes.io/router.entrypoints: web
           kubernetes.io/ingress.class: nginx
       spec:

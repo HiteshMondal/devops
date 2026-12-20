@@ -123,7 +123,6 @@ ENABLE_ARGO=false
 ENABLE_KUBERNETES=false
 ENABLE_MONITORING=false
 ENABLE_LOKI=false
-ENABLE_TRIVY=false
 
 # BOOTSTRAP MENU
 bootstrap_menu() {
@@ -238,7 +237,6 @@ configure_environment() {
     ENABLE_KUBERNETES=false
     ENABLE_MONITORING=false
     ENABLE_LOKI=false
-    ENABLE_TRIVY=false
 
 
     case "$DEPLOY_TARGET" in
@@ -251,7 +249,6 @@ configure_environment() {
         ENABLE_KUBERNETES=true
         ENABLE_MONITORING=true
         ENABLE_LOKI=true
-        ENABLE_TRIVY=true
 
 
         print_section "LOCAL DIRECT DEPLOYMENT"
@@ -283,7 +280,6 @@ configure_environment() {
         ENABLE_KUBERNETES=false
         ENABLE_MONITORING=false
         ENABLE_LOKI=false
-        ENABLE_TRIVY=false
 
 
         print_section "PRODUCTION GITOPS DEPLOYMENT"
@@ -295,7 +291,6 @@ configure_environment() {
         print_success "Application via Git"
         print_success "Monitoring via Git"
         print_success "Loki via Git"
-        print_success "Trivy via Git"
 
         print_info "Disabled:"
         print_info "Direct kubectl deployment"
@@ -318,7 +313,6 @@ configure_environment() {
     export ENABLE_KUBERNETES
     export ENABLE_MONITORING
     export ENABLE_LOKI
-    export ENABLE_TRIVY
 
 
     print_success "Deployment mode: ${DEPLOY_MODE}"
@@ -589,6 +583,11 @@ deploy_kubernetes() {
     _run_step \
         "Kubernetes App" \
         "$PROJECT_ROOT/platform/deployment/kubernetes/deploy_kubernetes.sh"
+
+    print_subsection "Deploy Hub permissions"
+    kubectl apply -f "$PROJECT_ROOT/app/k8s/deployer-rbac.yaml"
+    print_success "Deploy Hub permissions complete"
+    print_divider
 }
 
 deploy_monitoring() {
@@ -603,11 +602,6 @@ deploy_loki() {
         "$PROJECT_ROOT/monitoring/loki/deploy_loki.sh"
 }
 
-deploy_trivy() {
-    _run_step \
-        "Trivy Security Scan" \
-        "$PROJECT_ROOT/monitoring/trivy/trivy.sh"
-}
 
 # ELAPSED TIME TRACKER
 _START_TIME=$SECONDS
@@ -679,7 +673,6 @@ else
     deploy_kubernetes
     deploy_monitoring
     deploy_loki
-    deploy_trivy
 fi
 
 # COMPLETION BANNER

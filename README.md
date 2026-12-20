@@ -24,7 +24,6 @@
   <img src="https://img.shields.io/badge/Prometheus-E6522C?style=for-the-badge&logo=prometheus&logoColor=white" alt="Prometheus"/>
   <img src="https://img.shields.io/badge/Grafana-F46800?style=for-the-badge&logo=grafana&logoColor=white" alt="Grafana"/>
   <img src="https://img.shields.io/badge/Loki-F2CC0C?style=for-the-badge&logo=grafana&logoColor=black" alt="Loki"/>
-  <img src="https://img.shields.io/badge/Trivy-1904DA?style=for-the-badge&logo=aqua&logoColor=white" alt="Trivy"/>
 </p>
 
 </div>
@@ -114,13 +113,13 @@ OCI image build/tagging for DockerHub or local runtime · Deployments · Service
 <code>Jenkins</code> · <code>Argo CD</code>
 </td>
 <td>
-<strong>GitHub Actions</strong> — ShellCheck · YAML lint · Ruff · Python compile · Pytest · Docker build · Trivy HIGH/CRITICAL gate · Kustomize/Kubeconform · Terraform validation · Pulumi Python compile<br><br>
+<strong>GitHub Actions</strong> — ShellCheck · YAML lint · Ruff · Python compile · Pytest · Docker build · Kustomize/Kubeconform · Terraform validation · Pulumi Python compile<br><br>
 
-<strong>GitLab CI</strong> — Environment hygiene · ShellCheck · YAML/Terraform/K8s validation · Ruff/Black/isort/Hadolint · Pytest + coverage with ephemeral PostgreSQL · pip-audit · Bandit · Gitleaks · Trivy FS · Docker build + image scan<br><br>
+<strong>GitLab CI</strong> — Environment hygiene · ShellCheck · YAML/Terraform/K8s validation · Ruff/Black/isort/Hadolint · Pytest + coverage with ephemeral PostgreSQL · pip-audit · Bandit · Gitleaks · Docker build + image scan<br><br>
 
-<strong>Jenkins</strong> — Toolchain checks · Tests · DockerHub build/push · Trivy image scan · Direct local <code>kubectl</code> deployment or production GitOps handoff · Separate AWS/Azure infrastructure <code>plan/apply/destroy</code> pipeline with destructive-action confirmation<br><br>
+<strong>Jenkins</strong> — Toolchain checks · Tests · DockerHub build/push · Direct local <code>kubectl</code> deployment or production GitOps handoff · Separate AWS/Azure infrastructure <code>plan/apply/destroy</code> pipeline with destructive-action confirmation<br><br>
 
-<strong>Argo CD</strong> — Git repository registration · Application generation/application · Sync waves: App → Monitoring → Loki → Trivy · Auto-sync · Prune · Self-heal · Retry · Health checks
+<strong>Argo CD</strong> — Git repository registration · Application generation/application · Sync waves: App → Monitoring → Loki · Auto-sync · Prune · Self-heal · Retry · Health checks
 
 </td>
 </tr>
@@ -143,12 +142,11 @@ OCI image build/tagging for DockerHub or local runtime · Deployments · Service
 <td><strong>📊 Observability / Security</strong></td>
 <td>
 <code>Prometheus</code> · <code>Grafana</code><br>
-<code>Promtail</code> · <code>Loki</code> · <code>Trivy</code>
+<code>Promtail</code> · <code>Loki</code>
 </td>
 <td>
 <strong>Metrics</strong> — Application + Kubernetes metrics · Alert rules · Grafana dashboards<br><br>
 <strong>Logs</strong> — Promtail ships Kubernetes/application logs to Loki for centralized querying<br><br>
-<strong>Security</strong> — Trivy CI image scanning + scheduled cluster scans · JSON reports exposed through Prometheus exporter
 </td>
 </tr>
 
@@ -233,11 +231,11 @@ OCI image build/tagging for DockerHub or local runtime · Deployments · Service
                                                kubernetes/base       
    deploy_loki.sh                            monitoring/prometheus   
     → Loki (StatefulSet)                     monitoring/loki         
-    → Promtail (DaemonSet)                   monitoring/trivy        
+    → Promtail (DaemonSet)                           
                                     
-   trivy.sh                                 ArgoCD continuously
-    → Trivy CronJob scan                    reconciles cluster state
-    → trivy-exporter                        from these Git paths
+                                             ArgoCD continuously
+                                          reconciles cluster state
+                                            from these Git paths
    ────────────────────────────           ────────────────────────────
               |                                         | 
               │                                         │
@@ -304,7 +302,6 @@ Applies manifests straight to your cluster with `kubectl`.
 - Deploy app (Kubernetes)
 - Deploy Prometheus + Grafana
 - Deploy Loki + Promtail
-- Deploy Trivy
 
 | Distribution | Ingress | Service Type |
 |---|---|---|
@@ -372,8 +369,6 @@ Full GitOps end-to-end CI/CD and main-branch validation
 │   │       └── prod
 |   |
 │   ├── prometheus              # agents, alerts, prometheus
-|   |
-│   └── trivy
 |
 |
 ├── platform

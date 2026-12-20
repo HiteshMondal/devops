@@ -63,3 +63,25 @@ def test_file_count_limit(monkeypatch):
 def test_output_is_deterministic():
     z = _zip({"index.html": b"x"})
     assert process_upload("a.zip", z).sha256 == process_upload("a.zip", z).sha256
+
+
+def test_duplicate_zip_paths_rejected():
+    buf = io.BytesIO()
+
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("index.html", b"first")
+        zf.writestr("index.html", b"second")
+
+    with pytest.raises(BundleError, match="Duplicate file path"):
+        process_upload("duplicate.zip", buf.getvalue())
+
+
+def test_duplicate_normalized_paths_rejected():
+    buf = io.BytesIO()
+
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("site/index.html", b"first")
+        zf.writestr("site/./index.html", b"second")
+
+    with pytest.raises(BundleError, match="Duplicate file path"):
+        process_upload("duplicate.zip", buf.getvalue())

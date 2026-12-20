@@ -7,6 +7,11 @@ metadata:
     app: devops-app
   annotations:
     nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    # Uploads and Kubernetes-backed deployment requests can take longer than
+    # nginx's defaults while bundles are validated and resources are applied.
+    nginx.ingress.kubernetes.io/proxy-body-size: "2m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
 spec:
   ingressClassName: nginx
   rules:

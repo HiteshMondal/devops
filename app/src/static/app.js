@@ -31,7 +31,15 @@ async function api(path, options = {}) {
   const headers = { ...(options.headers || {}) };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(path, { ...options, headers });
+  let res;
+  try {
+    res = await fetch(path, { ...options, headers });
+  } catch (err) {
+    if (err instanceof TypeError) {
+      throw new Error("Could not reach the Deploy Hub API. Check your connection and that the deployed website is healthy, then try again.");
+    }
+    throw err;
+  }
   if (res.status === 204) return null;
   let body = null;
   try { body = await res.json(); } catch { /* no body */ }
@@ -184,20 +192,39 @@ function renderDeploy() {
   if (!state.me.can_deploy) {
     return box.append(h("p", { class: "muted" }, "Your account can browse and open apps but is not allowed to deploy. Ask the platform admin to add you to DEPLOYER_ALLOWED_EMAILS."));
   }
+  if (state.platform && !state.platform.ready) {
+    return box.append(h("p", { class: "error" }, state.platform.detail || "Deployments are temporarily unavailable. Try again when the backend is ready."));
+  }
+  const supported = new Set((state.platform && state.platform.kinds) || ["static", "python", "node"]);
   const status = h("p", { class: "muted" });
   const submit = h("button", { type: "submit", class: "primary" }, "Deploy");
+  const guide = h("aside", { class: "deploy-guide" },
+    h("strong", null, "What can I deploy?"),
+    h("p", null, "Upload one source file or a ZIP, TAR.GZ, TGZ, or TAR archive. Archives may contain your whole project; .git, node_modules, virtual environments, and .env files are skipped."),
+    h("ul", null,
+      h("li", null, "Static website: include index.html at the archive root. A single .html file also works."),
+      h("li", null, "Python: include main.py, app.py, server.py, or run.py; or a requirements.txt plus a Python entry point."),
+      h("li", null, 'Node.js: include package.json (ideally with a "start" script), or server.js, index.js, app.js, or main.js.'),
+    ),
+    h("p", null, "Choose Auto-detect or select a type. Python and Node.js apps need a Kubernetes backend; without a cluster, only static sites can run."),
+    h("p", null, "For Python or Node.js, your server must listen on 0.0.0.0 and the provided $PORT. Add dependencies in requirements.txt or package.json."),
+    h("div", { class: "sample-downloads" },
+      h("span", { class: "field-help" }, "Download starter examples:"),
+      h("a", { href: "/static/samples/index.html", download: "index.html" }, "HTML website"),
+      h("a", { href: "/static/samples/server.py", download: "server.py" }, "Python app"),
+      h("a", { href: "/static/samples/server.js", download: "server.js" }, "Node.js app")));
   const form = h("form", null,
     h("label", null, "Name", h("input", { name: "name", required: true, maxlength: 100, placeholder: "My site" })),
     h("label", null, "Description (optional)", h("textarea", { name: "description", rows: 2, maxlength: 1000 })),
     h("label", null, "Type",
       h("select", { name: "kind" },
         h("option", { value: "auto" }, "Auto-detect"),
-        h("option", { value: "static" }, "Static website"),
-        h("option", { value: "python" }, "Python app"),
-        h("option", { value: "node" }, "Node.js app"))),
+        h("option", { value: "static", disabled: !supported.has("static") }, "Static website"),
+        h("option", { value: "python", disabled: !supported.has("python") }, "Python app (Kubernetes required)"),
+        h("option", { value: "node", disabled: !supported.has("node") }, "Node.js app (Kubernetes required)"))),
     h("label", null, "Start command (optional, Python/Node — listen on $PORT)",
       h("input", { name: "start_command", maxlength: 300, placeholder: "python -m uvicorn app:app --host 0.0.0.0 --port $PORT" })),
-    h("label", null, "Code file or archive", h("input", { name: "file", type: "file", required: true, accept: ACCEPT })),
+    h("label", null, "Code file or archive", h("input", { name: "file", type: "file", required: true, accept: ACCEPT }), h("span", { class: "field-help" }, "Accepted: .zip, .tar.gz, .tgz, .tar, .html, .htm, .py, .js, .mjs, .cjs. Upload and unpacked size limits apply.")),
     submit, status);
 
   form.addEventListener("submit", async (e) => {
@@ -217,7 +244,7 @@ function renderDeploy() {
       submit.disabled = false;
     }
   });
-  box.append(form);
+  box.append(guide, form);
 }
 
 // ── account ──────────────────────────────────────────────────────────────────

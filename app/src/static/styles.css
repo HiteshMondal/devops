@@ -32,6 +32,12 @@ h2 { font-size: 1.25rem; margin-bottom: 1rem; }
 .btn.disabled, button:disabled { opacity: .5; cursor: default; }
 
 form { display: flex; flex-direction: column; gap: .75rem; max-width: 460px; }
+.deploy-guide { max-width: 720px; margin: 0 0 1rem; padding: 1rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.deploy-guide p { color: var(--muted); font-size: .9rem; margin-top: .5rem; }
+.deploy-guide ul { margin: .5rem 0 0 1.25rem; color: var(--muted); font-size: .9rem; }
+.field-help { color: var(--muted); font-size: .8rem; }
+.sample-downloads { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; margin-top: .75rem; }
+.sample-downloads a { color: var(--accent); font-size: .9rem; }
 input, textarea, select { background: var(--surface); border: 1px solid var(--border); color: var(--text);
                           padding: .6rem; border-radius: 8px; font: inherit; }
 label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; color: var(--muted); }

@@ -77,43 +77,105 @@ def _check(count: int, total: int) -> None:
 
 def _read_zip(raw: bytes) -> Files:
     out: Files = {}
+    seen: set[str] = set()
     total = 0
+
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as zf:
             for info in zf.infolist():
                 if info.is_dir():
                     continue
+
                 path = _clean_path(info.filename)
                 if path is None:
                     continue
+
+                if path in seen:
+                    raise BundleError(
+                        f"Duplicate file path in archive: {path!r}"
+                    )
+                seen.add(path)
+
                 total += info.file_size
-                _check(len(out) + 1, total)
-                out[path] = (zf.read(info), bool((info.external_attr >> 16) & 0o111))
+                _check(len(seen), total)
+
+                content = zf.read(info)
+
+                if len(content) != info.file_size:
+                    raise BundleError(
+                        f"Invalid archive entry size: {path!r}"
+                    )
+
+                out[path] = (
+                    content,
+                    bool((info.external_attr >> 16) & 0o111)
+                )
+
     except BundleError:
         raise
-    except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError) as exc:
-        raise BundleError("Could not read that .zip (corrupt or password-protected?).") from exc
+    except (
+        zipfile.BadZipFile,
+        RuntimeError,
+        NotImplementedError,
+        OSError
+    ) as exc:
+        raise BundleError(
+            "Could not read that .zip (corrupt or password-protected?)."
+        ) from exc
+
     return out
+
 
 
 def _read_tar(raw: bytes) -> Files:
     out: Files = {}
+    seen: set[str] = set()
     total = 0
+
     try:
         with tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as tf:
             for member in tf:
-                if not member.isfile():      # skips dirs, symlinks, hardlinks, devices
+                if not member.isfile():
                     continue
+
                 path = _clean_path(member.name)
                 if path is None:
                     continue
+
+                if path in seen:
+                    raise BundleError(
+                        f"Duplicate file path in archive: {path!r}"
+                    )
+                seen.add(path)
+
                 total += member.size
-                _check(len(out) + 1, total)
-                out[path] = (tf.extractfile(member).read(), bool(member.mode & 0o111))
+                _check(len(seen), total)
+
+                source = tf.extractfile(member)
+                if source is None:
+                    raise BundleError(
+                        f"Could not read archive entry: {path!r}"
+                    )
+
+                content = source.read()
+
+                if len(content) != member.size:
+                    raise BundleError(
+                        f"Invalid archive entry size: {path!r}"
+                    )
+
+                out[path] = (
+                    content,
+                    bool(member.mode & 0o111)
+                )
+
     except BundleError:
         raise
     except (tarfile.TarError, EOFError, OSError) as exc:
-        raise BundleError("Could not read that tar archive.") from exc
+        raise BundleError(
+            "Could not read that tar archive."
+        ) from exc
+
     return out
 
 
